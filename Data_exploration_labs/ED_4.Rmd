@@ -1,0 +1,406 @@
+---
+title: "Sprawozdanie z listy 4"
+subtitle: "Eksploracja danych"
+author: "Patryk Szewczyk 287308"
+date: "`r Sys.Date()`"
+output: 
+  pdf_document:
+    toc: true
+    fig_caption: yes
+    fig_width: 6.5 
+    fig_height: 5 
+    number_sections: true
+header-includes:
+   - \usepackage[OT4]{polski}
+   - \usepackage[utf8]{inputenc}
+   - \usepackage{graphicx}
+   - \usepackage{float}
+fontsize: 12pt 
+---
+
+    
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+knitr::opts_chunk$set(warning = FALSE, message = FALSE) 
+knitr::opts_chunk$set(fig.pos = "H", out.extra = "", fig.align = "center")
+knitr::opts_chunk$set(comment = "")
+    
+library(xtable)
+library(arules)
+library(e1071)
+library(randomForest)
+library(rpart)
+```
+    
+    
+# Zadanie 1: Zaawansowane metody klasyfikacji (kontynuacja zad.2 z listy nr 3).
+    
+## Podpunkt (a): Rodziny klasyfikatorów/uczenie zespołowe (ang. ensemble learning).
+<!--
+- Zastosuj przynajmniej dwa algorytmy typu ensemble learning 
+  (tzn. takie metody jak bagging, boosting i random forest) 
+  do konstrukcji reguł klasyfikacyjnych oraz zbadaj ich dokładność.
+
+  Czy otrzymujemy istotną redukcję błędu klasyfikacji w porównaniu 
+  do klasyfikatora bazowego (tj. pojedynczego drzewa klasyfikacyjnego)? 
+
+  Czy występują istotne różnice w dokładności klasyfikacji pomiędzy 
+  różnymi metodami konstrukcji klasyfikatorów złożonych?
+-->
+
+```{r,echo=FALSE}
+data(iris)
+dane <- iris
+set.seed(123)
+indeksy <- sample(1:nrow(dane), 0.8 * nrow(dane))
+dane_train <- dane[indeksy, ]
+dane_test <- dane[-indeksy, ]
+y <- dane$Species
+y_train <- dane_train$Species
+y_test <- dane_test$Species
+
+model_bazowy <- rpart(Species ~ ., data = dane_train, method = "class")
+
+model_rf <- randomForest(Species ~ ., data = dane_train, ntree = 100)
+
+B <- 50
+predykcje_bagging <- matrix(NA, nrow = nrow(dane_test), ncol = B)
+for(i in 1:B) {
+  idx <- sample(1:nrow(dane_train), nrow(dane_train), replace = TRUE)
+  fit <- rpart(Species ~ ., data = dane_train[idx, ])
+  predykcje_bagging[, i] <- as.character(predict(fit, dane_test, type = "class"))
+}
+pred_bag <- apply(predykcje_bagging, 1, function(x) names(which.max(table(x))))
+
+cat("Dokładność bazowa:", mean(predict(model_bazowy, dane_test, type="class") == y_test), "\n")
+cat("Dokładność RF:", mean(predict(model_rf, dane_test) == y_test), "\n")
+cat("Dokładność Bagging:", mean(pred_bag == as.character(y_test)), "\n")
+
+```
+* **Czy otrzymujemy istotną redukcję błędu klasyfikacji w porównaniu do klasyfikatora bazowego?** Zazwyczaj tak. Pojedyncze drzewo decyzyjne ma to do siebie, że łatwo "uczy się na pamięć" danych treningowych i przez to charakteryzuje się dużą wariancją. Metody zespołowe, jak Bagging, agregują wyniki z wielu drzew, co pozwala tę wariancję zmniejszyć.
+
+* **Czy występują istotne różnice w dokładności klasyfikacji pomiędzy różnymi metodami konstrukcji klasyfikatorów złożonych?** W większości Random Forest radzi sobie lepiej niż Bagging. W Baggingu, jeśli w zbiorze mamy jedną mocno dominującą cechę, to większość generowanych drzew użyje jej do pierwszego podziału – w efekcie dostajemy zestaw bardzo podobnych do siebie modeli. Random Forest omija ten problem, losując przy każdym podziale tylko fragment cech.
+
+
+
+
+## Podpunkt (b): Metoda wektorów nośnych (SVM)
+<!-- 
+- Wykorzystując algorytm SVM, zbuduj klasyfikatory dla różnych funkcji jądrowych 
+  (np.jądro liniowe, wielomianowe i radialne) i porównaj ich skuteczność. 
+  Czy i w jakim stopniu wybór funkcji jądrowej oraz wybór parametru kosztu C 
+  wpływa na dokładność metody SVM?
+  
+– Dla jądra radialnego postaraj się „dostroić” jednocześnie parametry γ i C. 
+  Porównaj dokładność klasyfikacji dla modelu z optymalnie wybranymi parametrami
+  oraz modelu skonstruowanego dla domyślnych parametrów. 
+  Czy optymalizacja parametrów pozwoliła na poprawę skuteczności skonstruowanego
+  klasyfikatora?
+-->
+
+```{r,echo=FALSE}
+
+# 1. Jądro liniowe
+svm_linear <- svm(Species ~ ., data = dane_train, kernel = "linear", cost = 1)
+pred_linear <- predict(svm_linear, dane_test)
+acc_linear <- mean(pred_linear == y_test)
+
+# 2. Jądro wielomianowe
+svm_poly <- svm(Species ~ ., data = dane_train, kernel = "polynomial", cost = 1)
+pred_poly <- predict(svm_poly, dane_test)
+acc_poly <- mean(pred_poly == y_test)
+
+# 3. Jądro radialne
+svm_radial <- svm(Species ~ ., data = dane_train, kernel = "radial", cost = 1)
+pred_radial <- predict(svm_radial, dane_test)
+acc_radial <- mean(pred_radial == y_test)
+
+cat("Dokładność klasyfikacji na zbiorze testowym:\n")
+cat("- Jądro liniowe:", acc_linear, "\n")
+cat("- Jądro wielomianowe:", acc_poly, "\n")
+cat("- Jądro radialne (domyślne parametry):", acc_radial, "\n\n")
+
+
+set.seed(123)
+svm_tune <- tune(svm, Species ~ ., data = dane_train, kernel = "radial",
+                 ranges = list(cost = c(0.1, 1, 10, 100),
+                               gamma = c(0.01, 0.1, 1, 10)))
+
+cat("Wynik optymalizacji parametrów:\n")
+data.frame(svm_tune$best.parameters)
+
+best_svm <- svm_tune$best.model
+pred_best <- predict(best_svm, dane_test)
+acc_best <- mean(pred_best == y_test)
+
+cat("\nDokładność modelu optymalnego:", acc_best, "\n")
+```
+Wybór jądra w SVM decyduje o tym, jaki kształt przyjmą granice oddzielające klasy. Z kolei parametr C to sposób na kontrolowanie rygorystyczności marginesu – na ile pozwalamy modelowi się mylić, żeby zbytnio nie dopasował się do danych treningowych. Przepuszczenie modelu przez funkcję tune() pozwoliło nam wyłapać najlepszą kombinację parametrów $\gamma$ oraz C. Przez to proces optymalizacji nie podbił dokładności, ale pomogł upewnić się, że model jest stabilny.
+
+
+
+
+
+
+
+## Podpunkt (c): Porównanie skuteczności metod
+<!--
+- Porównując wyniki uzyskane w podpunktach a) i b), postaraj się rozstrzygnąć, 
+  która z rozważanych metod wykazała najlepszą skuteczność.
+-->
+
+Biorąc pod uwagę wyniki uzyskane w podpunktach (a) i (b), widać wyraźnie, że zbiór iris jest łatwy do klasyfikacji, a różnice między zaawansowanymi algorytmami na zbiorze testowym sprowadzają się do pojedynczych obserwacji.\newline
+Analizując otrzymane dokładności, możemy wyciągnąć następujące wnioski:
+
+
+* **Drzewo bazowe**: najsłabiej wypadło pojedyncze drzewo decyzyjne (dokładność bazowa 93.3%).
+* **Remis większości algorytmów**: Metody Bagging, Random Forest oraz większość wariantów SVM (z jądrem liniowym i radialnym) osiągnęły identyczną dokładność na poziomie ok. 96.7%.
+* **Brak poprawy po optymalizacji**: ulepszenie parametrów $C$ i $\gamma$ dla jądra radialnego nie przynioslo wzrostu skuteczności w stosunku do ustawień domyślnych (wynik utrzymał się na poziomie 96.7%).
+* **Najlepszy**: W naszym przypadku najwyższą skuteczność wykazał algorytm SVM z jądrem wielomianowym, który bezbłędnie sklasyfikował wszystkie obserwacje ze zbioru testowego.
+* **Podsumowując**: Wszystkie rozważane zaawansowane metody klasyfikacji poradziły sobie lepiej (lub w najgorszym razie równie dobrze) co klasyfikator bazowy.
+
+
+
+
+
+
+
+
+
+
+
+
+# Zadanie 2: Analiza skupień – algorytmy grupujące i hierarchiczne.
+    
+## Podpunkt (a): Wybór i przygotowanie danych.
+<!--
+– Do analizy wybieramy jeden ze zbiorów wymienionych w zad.2/lista 3. 
+  Uwaga: Można wybrać ten sam albo inny zbiór niż w przypadku porównywania 
+  metod klasyfikacji.
+
+– Aby ułatwić wizualizację wyników, w przypadku „większych” danych losujemy 
+  podzbiór   zawierający 200 rekordów (wierszy).
+  
+– Przed zastosowaniem metod analizy skupień usuwamy zmienną grupującą 
+  zawierającą etykietki klas (grup). Zmienna ta powinna być jednak później 
+  wykorzystana do oceny jakości grupowania (→ zewnętrzne wskaźniki walidacyjne).
+  
+– Postaraj się rozstrzygnąć, czy konieczne będzie zastosowanie standaryzacji 
+  przed wyznaczeniem macierzy odległości/odmienności.
+-->
+
+
+```{r}
+library(HDclassif)
+library(cluster)
+data(wine)
+
+prawdziwe_klasy <- as.factor(wine$class)
+dane_bez_klas <- wine[, -1]
+
+dane_stand <- scale(dane_bez_klas)
+```
+
+Wykorzystanie standaryzacji przed liczeniem macierzy odległości dla zbioru wine było konieczne. Z wniosków, które mamy z poprzedniej listy, wynika, że wariancje poszczególnych cech w tym zbiorze różnią się od siebie (od ułamków do 100 tysięcy). Bez standaryzacji jedna cecha o rzędach wielkości zdominowałaby całkowicie wyznaczanie odległości między obserwacjami.
+
+
+
+
+
+
+
+
+## Podpunkt (b): Wizualizacja wyników grupowania.
+<!--
+Przyjmując liczbę skupień K równą rzeczywistej liczbie klas:
+
+– Zilustruj otrzymane wyniki (podział na skupienia) na wykresach rozrzutu, zaznaczając (np.
+  różnymi kolorami) przynależność do poszczególnych skupisk. Dodatkowo, uzupełnij wykresy
+  o informacje nt. rzeczywistej przynależności obiektów do grup/klas (np. różne kolory mogą
+  oznaczać różne skupienia, a różne symbole – przynależność do klas).
+  
+    ∗ Wskazówka 1: Aby przedstawić dane na dwuwymiarowym wykresie rozproszenia, 
+                   można wykorzystać odpowiednią metodę redukcji wymiaru 
+                   (np. PCA lub MDS).
+
+    ∗ Wskazówka 2: W przypadku algorytmu hierarchicznego, aby otrzymać partycję 
+                   dla ustalonej liczby skupień K można wykorzystać funkcję 
+                   cutree().
+                   
+– W przypadku metody hierarchicznej porównaj dendrogramy otrzymane dla 
+  różnych metod łączenia skupień (ang. linkage methods) 
+  
+  Dla chętnych: można zastosować także odpowiednie kolorowanie liści 
+  dendrogramów, zgodnie z rzeczywistą przynależnością obiektów do klas.
+  
+– Co można powiedzieć o podstawowych własnościach otrzymanych skupień 
+  (np. jednorodność/zwartość, separacja itp.)?
+  
+– Czy i w jakim stopniu otrzymany podział na klastry zgadza się z rzeczywistą 
+  przynależnością obiektów do klas?
+-->
+
+```{r}
+K <- 3
+#Metoda grupująca: PAM
+model_pam <- pam(dane_stand, k = K)
+klastry_pam <- as.factor(model_pam$clustering)
+
+#Metoda hierarchiczna: AGNES
+model_agnes_comp <- agnes(dane_stand, method = "complete")
+klastry_agnes <- as.factor(cutree(model_agnes_comp, k = K))
+
+# Analiza Głównych Składowych (PCA)
+pca <- prcomp(dane_stand)
+dane_pca <- data.frame(pca$x[, 1:2])
+
+par(mfrow = c(1, 2))
+
+plot(dane_pca$PC1, dane_pca$PC2, col = klastry_pam, pch = as.numeric(prawdziwe_klasy),
+     main = "Grupowanie PAM", xlab = "PC1 (PCA)", ylab = "PC2 (PCA)")
+
+plot(dane_pca$PC1, dane_pca$PC2, col = klastry_agnes, pch = as.numeric(prawdziwe_klasy),
+     main = "Grupowanie AGNES", xlab = "PC1 (PCA)", ylab = "PC2 (PCA)")
+```
+```{r, fig.height=5, fig.width=7.5}
+model_agnes_single <- agnes(dane_stand, method = "single")
+model_agnes_avg <- agnes(dane_stand, method = "average")
+
+plot(as.dendrogram(model_agnes_single), leaflab = "none", 
+     main = "Single Linkage", ylab = "Odległość")
+plot(as.dendrogram(model_agnes_comp), leaflab = "none", 
+     main = "Complete Linkage", ylab = "Odległość")
+plot(as.dendrogram(model_agnes_avg), leaflab = "none", 
+     main = "Average Linkage", ylab = "Odległość")
+```
+**Własności otrzymanych skupień (jednorodność, zwartość, separacja)**:
+
+* Zrzutowanie danych na dwie główne składowe ukazuje, że zbiór dzieli się na trzy grupy. 
+* Wszystkie trzy skupienia (czarne, czerwone i zielone) są względem siebie dobrze odseparowane.
+* Analiza dendrogramów pokazuje, że metoda Single Linkage tworzy podział o mocno wydłużonej strukturze. 
+* Zastosowanie metody Complete Linkage prowadzi do powstania zwartych i zbalansowanych pod względem wielkości podgrup.
+* Algorytm Average Linkage generuje podział, który stanowi wizualny kompromis pomiędzy dwiema pozostałymi metodami łączenia.
+
+* **Zgodność podziału na klastry z rzeczywistymi klasami**:
+
+* Podział wygenerowany przez algorytmy w bardzo dużym stopniu pokrywa się z rzeczywistymi etykietami klas.
+* Zarówno na wykresie dla metody PAM, jak i AGNES, przypisane przez model kolory klastrów niemal bezbłędnie odpowiadają różnym symbolom geometrycznym, które oznaczają prawdziwe odmiany wina.
+* Znaczna większość obiektów o identycznym kształcie została zgrupowana w jednym, spójnym kolorystycznie obszarze.
+* Ewentualne pomyłki algorytmów są marginalne i można je zaobserwować w postaci pojedynczych symboli o niewłaściwym kolorze, znajdujących się głównie na krawędziach sąsiadujących ze sobą skupień. 
+
+
+
+
+## Podpunkt (c): Ocena jakości grupowania. Wybór optymalnej liczby skupień i porównanie metod.
+<!--
+Dla ustalonego zakresu liczby skupień (K ∈ {2, 3, . . . , K.max}) wykonaj 
+poniższe kroki:
+
+– wskaźniki wewnętrzne: Wykorzystaj średnią wartość indeksu silhouette 
+  do porównania wyników otrzymanych dla różnych algorytmów analizy skupień 
+  (np. algorytmy PAM i AGNES) oraz różnej liczby skupień K.
+  
+– wskaźniki zewnętrzne: Wykorzystaj wybraną miarę zgodności dwóch partycji 
+  (np. funkcja matchClasses(){e1071}) do porównania wyników grupowania 
+  z rzeczywistą przynależnością do klas.
+  
+Na podstawie otrzymanych wyników spróbuj rozstrzygnąć, który algorytm lepiej 
+poradził sobie z grupowaniem danych oraz jaka liczba klastrów jest optymalna.
+-->
+
+```{r}
+K_max <- 10
+k_values <- 2:K_max
+
+sil_pam <- numeric(length(k_values))
+sil_agnes <- numeric(length(k_values))
+rand_pam <- numeric(length(k_values))
+rand_agnes <- numeric(length(k_values))
+
+for(i in seq_along(k_values)) {
+  k <- k_values[i]
+  
+  model_p <- pam(dane_stand, k = k)
+  model_a <- agnes(dane_stand, method = "complete")
+  klastry_a <- cutree(model_a, k = k)
+
+  sil_pam[i] <- model_p$silinfo$avg.width
+  sil_agnes[i] <- mean(silhouette(klastry_a, dist(dane_stand))[, "sil_width"])
+  
+  rand_pam[i] <- classAgreement(table(model_p$clustering, prawdziwe_klasy))$crand
+  rand_agnes[i] <- classAgreement(table(klastry_a, prawdziwe_klasy))$crand
+}
+
+tabela_wynikow <- data.frame(
+  K = k_values,
+  Sil_PAM = round(sil_pam, 3),
+  Sil_AGNES = round(sil_agnes, 3),
+  AdjRand_PAM = round(rand_pam, 3),
+  AdjRand_AGNES = round(rand_agnes, 3)
+)
+
+knitr::kable(tabela_wynikow, caption = "Porównanie wskaźników jakości dla algorytmów PAM i AGNES")
+```
+* **Wskaźniki wewnętrzne**: Maksymalne wartości indeksu Silhouette dla obu algorytmów są dla K = 3. Sugeruje to, że podział na 3 grupy tworzy najbardziej odseparowane od siebie klastry.
+* **Wskaźniki zewnętrzne**: Wykorzystanie funkcji classAgreement() jednoznacznie wskazuje, że dla K = 3 zgodność z rzeczywistymi klasami jest najwyższa dla algorytmu PAM, AGNES jest najwyższa dla K = 7.
+* **Porównanie algorytmów**: Przy wyborze K = 3 algorytm PAM jest lepszy od metody AGNES.
+
+
+
+
+
+
+
+
+
+## Podpunkt (d): Interpretacja wyników grupowania – charakterystyki skupień.
+<!--
+– Wykorzystując wnioski z poprzedniego punktu, wyznacz podział na skupienia 
+  dla optymalnej liczby skupień K.
+
+– Analizując podstawowe charakterystyki poszczególnych cech, zbadaj czym 
+  wyróżniają się obiekty należące do danego skupienia (np. dla obiektów 
+  należących do poszczególnych skupień można wyznaczyć średnie wartości cech, 
+  porównać wykresy pudełkowe itp.).
+  
+– W przypadku metody PAM sprawdź także, które obiekty są medoidami 
+  (reprezentantami skupień) i co je wyróżnia.
+-->
+
+
+```{r}
+opt_pam <- pam(dane_stand, k = 3)
+klastry_opt <- opt_pam$clustering
+
+macierz_kontyngencji <- table(klastry_opt, prawdziwe_klasy)
+mapowanie_klas <- matchClasses(macierz_kontyngencji, method = "rowmax")
+
+dane_z_klastrami <- data.frame(dane_bez_klas, Klaster = as.factor(klastry_opt))
+
+srednie_w_klastrach <- aggregate(. ~ Klaster, data = dane_z_klastrami, FUN = mean)
+knitr::kable(srednie_w_klastrach, digits = 2, caption = "Średnie wartości cech dla każdego klastra (dane oryginalne)")
+
+par(mfrow = c(2, 2))
+boxplot(V1 ~ Klaster, data = dane_z_klastrami, col = c("red", "green", "blue"), main = "V1", xlab = "Klaster")
+boxplot(V7 ~ Klaster, data = dane_z_klastrami, col = c("red", "green", "blue"), main = "V7", xlab = "Klaster")
+boxplot(V10 ~ Klaster, data = dane_z_klastrami, col = c("red", "green", "blue"), main = "V10", xlab = "Klaster")
+boxplot(V13 ~ Klaster, data = dane_z_klastrami, col = c("red", "green", "blue"), main = "V13", xlab = "Klaster")
+
+indeksy_medoidow <- opt_pam$id.med
+medoidy_oryginalne <- dane_bez_klas[indeksy_medoidow, c("V1", "V7", "V10", "V13")]
+rownames(medoidy_oryginalne) <- paste("Medoid Klastra", 1:3)
+
+knitr::kable(medoidy_oryginalne, caption = "Wartości kluczowych cech dla medoidów (reprezentantów skupień)")
+```
+* **Klaster 1**: Grupa ta charakteryzuje się najwyższymi średnimi wartościami dla cech V1, V7 oraz V13 w zestawieniu z pozostałymi klastrami.
+* **Klaster 2**: Wyróżnia się najniższymi średnimi parametrami dla cech V1, V10 i V13. Wartość dla cechy V7 przyjmuje tu poziom średni i wynosi 1.91.
+* **Klaster 3**: Skupienie to jest specyficzne ze względu na najniższą średnią wartość cechy V7. Jednocześnie grupa ta posiada najwyższą średnią wartość cechy V10.
+* **Medoidy jako wzorce**: Wyznaczone medoidy odzwierciedlają średnie parametry przypisanych do nich grup. Przykładowo, Medoid Klastra 3 ma wartość cechy V7 równą 0.76, co idealnie wpasowuje się w bardzo niską średnią 0.80 całej tej grupy. Podobnie, Medoida Klastra 1 wykazuje najwyższą wartość dla cechy V13, co koresponduje z najwyższą średnią tego klastra. 
+
+
+
+
+
+
+
+

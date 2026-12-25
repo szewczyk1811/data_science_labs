@@ -1,0 +1,751 @@
+---
+title: "Sprawozdanie z listy 2"
+subtitle: "Eksploracja danych"
+author: "Patryk Szewczyk 287308, Jakub Wozniak 287331"
+date: "`r Sys.Date()`"
+output: 
+  pdf_document:
+    toc: true
+    fig_caption: yes
+    fig_width: 6.5 
+    fig_height: 5 
+    number_sections: true
+header-includes:
+   - \usepackage[OT4]{polski}
+   - \usepackage[utf8]{inputenc}
+   - \usepackage{graphicx}
+   - \usepackage{float}
+fontsize: 12pt 
+---
+
+    
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+knitr::opts_chunk$set(warning = FALSE, message = FALSE) 
+knitr::opts_chunk$set(fig.pos = "H", out.extra = "", fig.align = "center")
+    
+library(xtable) # do tworzenia tabel texowych w pdf
+library(arules) # zawiera funkcję discretize() do zadania 1
+library(e1071)  # zawiera funkcję compareMatchedClasses() do zadania 1
+```
+    
+    
+# Zadanie 1: Dyskretyzacja (przedziałowanie) cech ciągłych.
+    
+## Podpunkt (a): Dane: iris (R-pakiet datasets).
+<!--
+- Zbiór danych zawiera wyniki pomiarów uzyskanych dla trzech gatunków irysów 
+  (tj. setosa, versicolor i virginica) i został udostępniony przez 
+  Ronalda Fishera w roku 1936.
+- Pomiary dotyczą długości oraz szerokości dwóch różnych części kwiatu 
+  i działki kielicha (ang. sepal) oraz płatka (ang. petal).
+-->
+
+Wczytujemy dane *iris*z pakietu *datasets*.
+    
+```{r wczytanie danych,include=FALSE}
+dim(iris)
+str(iris)
+table(iris$Species)
+sum(is.na(iris))
+sum(duplicated(iris))
+```
+    
+Należy również krótko przedstawić te dane. 
+W tym celu można m.in. uwzględnić odpowiedzi na następujace pytania:
+
+\begin{itemize}
+\item Skąd pochodzą te dane? Kto jest ich autorem? Co zawierają?
+Zbiór danych został udostępniony przez Ronalda Fishera w 1936 roku i jest jednym z najbardziej znanych zbiorów w dziedzinie analizy danych. Pomiary zostały zebrane m.in. przez Edgara Andersona.
+\item Ile jest obserwacji w tym zbiorze danych?
+Zbiór zawiera 150 obserwacji.
+\item Ile jest cech? Jakiego są typu? Co opisują?
+Zbiór posiada 5 cech. Cztery z nich są typu numerycznego (Sepal.Length, Sepal.Width, Petal.Length, Petal.Width)
+i opisują wymiary płatków oraz działek kielicha w centymetrach. Piąta cecha (Species) jest typu factor i reprezentuje gatunek kwiatu.
+\item Czy zbiór danych jest zbalansowany?
+Zbiór jest zbalansowany, każdy z trzech gatunkówn jest reprezentowany przez dokładnie 50 obserwacji.
+\item Czy są braki w danych? Czy są duplikaty?
+W danych nie ma brakujących wartości. Występuje natomiast jeden
+duplikat (dwie obserwacje mają identyczne pomiary).
+\item Czy coś szczególnego widać np. w uporządkowaniu tych danych?
+Dane są uporządkowane rosnąco według gatunków – najpierw występuje 50 obserwacji dla setosa,
+następnie 50 dla versicolor,a na końcu 50 dlavirginica.
+\end{itemize}
+
+
+
+## Podpunkt (b): wybór cech
+<!-- 
+     Wykorzystując wybrane narzędzia analizy opisowej, przeanalizuj krótko 
+     własności poszczególnych cech i wybierz: jedną cechę o najlepszej 
+     i jedną o najgorszej zdolności dyskryminacyjnej (tzn. zdolności do 
+     separacji klas/gatunków).
+-->
+
+Sprawdzamy (dodaj odnośnik) wykresy rozrzutu cech ilościowych względem 
+cechy jakościowej *Species*.
+
+```{r, echo=FALSE}
+y <- runif(150)
+par(mfrow=c(2,2))
+plot(iris$Sepal.Length,y, col=iris$Species, pch=15)
+plot(iris$Sepal.Width,y, col=iris$Species, pch=15)
+plot(iris$Petal.Length,y, col=iris$Species, pch=15)
+plot(iris$Petal.Width,y, col=iris$Species, pch=15)
+par(mfrow=c(1,1))
+```
+
+Zobaczmy (dodaj odnośnik) również analogiczne wykresy pudełkowe.
+
+```{r wykresy-rozrzutu,echo=FALSE}
+par(mfrow=c(2,2))
+plot(iris$Sepal.Length ~ iris$Species, col=rainbow(3))
+plot(iris$Sepal.Width ~ iris$Species, col=rainbow(3))
+plot(iris$Petal.Length ~ iris$Species, col=rainbow(3))
+plot(iris$Petal.Width ~ iris$Species, col=rainbow(3))
+par(mfrow=c(1,1))
+```
+Wniosek: Można zauważyć znaczące różnice w zdolności poszczególnych zmiennych do rozdzielania gatunków:
+\begin{itemize}
+\item Najlepsza zdolność dyskryminacyjna: Cechą o najlepszej zdolności do separacji klas jest Petal.Length. Jej wykresy pokazują brak lub minimalne nakładanie się na siebie przedziałów dla poszczególnych gatunków. Gatunek setosa jest całkowicie odizolowany, a versicolor i virginica krzyżują się tylko nieznacznie.
+\item Najgorsza zdolność dyskryminacyjna: Cechą o najgorszej zdolności do separacji jest Sepal.Width. Na wykresach  wyraźnie widać ogromne nakładanie się obserwacji dla wszystkich trzech gatunków, co sprawia, że na jej podstawie bardzo trudno rozróżnić kategorie.
+\end{itemize}
+
+## Podpunkt (c): porównanie nienadzorowanych metod dyskretyzacji
+<!--
+    Dla wybranych w punkcie b) cech zastosuj i porównaj wyniki uzyskane 
+    dla różnych metod dyskretyzacji nienadzorowanej (ang. unsupervised 
+    discretization), przyjmując, że liczba kategorii jest równa liczbie klas 
+    (tzn. K = 3). 
+    
+    W porównaniach uwzględnij algorytmy: 
+    - equal width, 
+    - equal frequency, 
+    - k-means clustering 
+    - oraz dyskretyzację na bazie przedziałów zadanych przez użytkownika.
+    
+(Wskazówka: można wykorzystać funkcję discretize() z R-pakietu arules).
+Wykorzystując porównanie z rzeczywistymi etykietkami klas (zmienna Species),
+postaraj się rozstrzygnąć, który algorytm dyskretyzacji okazał się najbardziej 
+skuteczny. Czy wyniki otrzymane dla najlepszej cechy różnią się istotnie 
+od wyników dla najgorszej cechy?
+-->
+
+Docelowa liczba przedziałów to $K=3$. Wykorzystamy funkcję *discretize()* 
+z pakietu \texttt{arules}.
+
+### Metoda (domyślna) oparta na równych częstościach (ang. equal frequency)      
+
+```{r,echo=FALSE,fig.height=4}
+x_najlepsza <- iris$Petal.Length
+x_najgorsza <- iris$Sepal.Width
+gatunki <- iris$Species
+y <- runif(length(gatunki))
+
+najlepsza_freq <- discretize(x_najlepsza, method = "frequency", breaks = 3)
+najgorsza_freq <- discretize(x_najgorsza, method = "frequency", breaks = 3)
+
+breaks_najlepsza_freq <- attributes(najlepsza_freq)$"discretized:breaks"
+breaks_najgorsza_freq <- attributes(najgorsza_freq)$"discretized:breaks"
+
+par(mfrow=c(1,2))
+hist(x_najlepsza, breaks = 10, main = "Petal.Length: Equal frequency")
+abline(v = breaks_najlepsza_freq, col = "red", lwd=3)
+
+hist(x_najgorsza, breaks = 10, main = "Sepal.Width: Equal frequency")
+abline(v = breaks_najgorsza_freq, col = "red", lwd=3)
+
+plot(x_najlepsza, y, col=gatunki, main = "Petal.Length vs Klasy")
+abline(v = breaks_najlepsza_freq, col = "red", lwd=3)
+legend(x = "topleft", legend=levels(gatunki), col=1:3, pch=21, cex=0.7)
+
+plot(x_najgorsza, y, col=gatunki, main = "Sepal.Width vs Klasy")
+abline(v = breaks_najgorsza_freq, col = "red", lwd=3)
+legend(x = "topright", legend=levels(gatunki), col=1:3, pch=21, cex=0.7)
+
+tab_najlepsza_freq <- table(najlepsza_freq, gatunki)
+tab_najgorsza_freq <- table(najgorsza_freq, gatunki)
+
+plot(gatunki ~ najlepsza_freq, col=1:3, main="Petal.Length: Wykres mozaikowy")
+plot(gatunki ~ najgorsza_freq, col=1:3, main="Sepal.Width: Wykres mozaikowy")
+par(mfrow=c(1,1))
+```
+
+
+### Dyskretyzacja oparta na przedziałach o jednakowej szerokości (ang. equal interval width)
+
+```{r,echo=FALSE, fig.height=4}
+najlepsza_width <- discretize(x_najlepsza, method = "interval", breaks = 3)
+najgorsza_width <- discretize(x_najgorsza, method = "interval", breaks = 3)
+
+breaks_najlepsza_width <- attributes(najlepsza_width)$"discretized:breaks"
+breaks_najgorsza_width <- attributes(najgorsza_width)$"discretized:breaks"
+
+par(mfrow=c(1,2))
+hist(x_najlepsza, breaks = 10, main = "Petal.Length: Equal interval width")
+abline(v = breaks_najlepsza_width, col = "red", lwd=3)
+
+hist(x_najgorsza, breaks = 10, main = "Sepal.Width: Equal interval width")
+abline(v = breaks_najgorsza_width, col = "red", lwd=3)
+
+plot(x_najlepsza, y, col=gatunki, main = "Petal.Length vs Klasy")
+abline(v = breaks_najlepsza_width, col = "red", lwd=3)
+legend(x = "topleft", legend=levels(gatunki), col=1:3, pch=21, cex=0.7)
+
+plot(x_najgorsza, y, col=gatunki, main = "Sepal.Width vs Klasy")
+abline(v = breaks_najgorsza_width, col = "red", lwd=3)
+legend(x = "topright", legend=levels(gatunki), col=1:3, pch=21, cex=0.7)
+
+tab_najlepsza_width <- table(najlepsza_width, gatunki)
+tab_najgorsza_width <- table(najgorsza_width, gatunki)
+
+plot(gatunki ~ najlepsza_width, col=1:3, main="Petal.Length: Wykres mozaikowy")
+plot(gatunki ~ najgorsza_width, col=1:3, main="Sepal.Width: Wykres mozaikowy")
+par(mfrow=c(1,1))
+```
+
+### Dyskretyzacja oparta na algorytmie grupowania (ang. k-means discretization)
+
+```{r,echo=FALSE,fig.height=4}
+najlepsza_kmeans <- discretize(x_najlepsza, method = "cluster", breaks = 3)
+najgorsza_kmeans <- discretize(x_najgorsza, method = "cluster", breaks = 3)
+
+breaks_najlepsza_kmeans <- attributes(najlepsza_kmeans)$"discretized:breaks"
+breaks_najgorsza_kmeans <- attributes(najgorsza_kmeans)$"discretized:breaks"
+
+par(mfrow=c(1,2))
+hist(x_najlepsza, breaks = 10, main = "Petal.Length: k-means")
+abline(v = breaks_najlepsza_kmeans, col = "red", lwd=3)
+
+hist(x_najgorsza, breaks = 10, main = "Sepal.Width: k-means")
+abline(v = breaks_najgorsza_kmeans, col = "red", lwd=3)
+
+plot(x_najlepsza, y, col=gatunki, main = "Petal.Length vs Klasy")
+abline(v = breaks_najlepsza_kmeans, col = "red", lwd=3)
+legend(x = "topleft", legend=levels(gatunki), col=1:3, pch=21, cex=0.7)
+
+plot(x_najgorsza, y, col=gatunki, main = "Sepal.Width vs Klasy")
+abline(v = breaks_najgorsza_kmeans, col = "red", lwd=3)
+legend(x = "topright", legend=levels(gatunki), col=1:3, pch=21, cex=0.7)
+
+tab_najlepsza_kmeans <- table(najlepsza_kmeans, gatunki)
+tab_najgorsza_kmeans <- table(najgorsza_kmeans, gatunki)
+
+plot(gatunki ~ najlepsza_kmeans, col=1:3, main="Petal.Length: Wykres mozaikowy")
+plot(gatunki ~ najgorsza_kmeans, col=1:3, main="Sepal.Width: Wykres mozaikowy")
+par(mfrow=c(1,1))
+```
+
+
+### Dyskretyzacja z przedziałami zadanymi przez użytkownika
+
+```{r,echo=FALSE,fig.height=4}
+najlepsza_fixed <- discretize(x_najlepsza, method = "fixed", breaks = c(-Inf, 2, 5, Inf))
+najgorsza_fixed <- discretize(x_najgorsza, method = "fixed", breaks = c(-Inf, 2.5, 3.5, Inf))
+
+par(mfrow=c(1,2))
+hist(x_najlepsza, breaks = 10, main = "Petal.Length: Fixed")
+abline(v = c(-Inf, 2, 5, Inf), col = "red", lwd=3)
+
+hist(x_najgorsza, breaks = 10, main = "Sepal.Width: Fixed")
+abline(v = c(-Inf, 2.5, 3.5, Inf), col = "red", lwd=3)
+
+plot(x_najlepsza, y, col=gatunki, main = "Petal.Length vs Klasy")
+abline(v = c(-Inf, 2, 5, Inf), col = "red", lwd=3)
+legend(x = "topleft", legend=levels(gatunki), col=1:3, pch=21, cex=0.7)
+
+plot(x_najgorsza, y, col=gatunki, main = "Sepal.Width vs Klasy")
+abline(v = c(-Inf, 2.5, 3.5, Inf), col = "red", lwd=3)
+legend(x = "topright", legend=levels(gatunki), col=1:3, pch=21, cex=0.7)
+
+tab_najlepsza_fixed <- table(najlepsza_fixed, gatunki)
+tab_najgorsza_fixed <- table(najgorsza_fixed, gatunki)
+
+plot(gatunki ~ najlepsza_fixed, col=1:3, main="Petal.Length: Fixed (Użytkownik)")
+plot(gatunki ~ najgorsza_fixed, col=1:3, main="Sepal.Width: Fixed (Użytkownik)")
+par(mfrow=c(1,1))
+```
+
+
+### Podsumowanie
+
+```{r,echo=FALSE}
+wsp_zgodnosci <- data.frame(
+  Metoda = c("Equal Frequency", "Equal Width", "K-Means", "Fixed (Użytkownik)"),
+  Petal.Length = c(
+    compareMatchedClasses(gatunki, najlepsza_freq, method="exact")$diag,
+    compareMatchedClasses(gatunki, najlepsza_width, method="exact")$diag,
+    compareMatchedClasses(gatunki, najlepsza_kmeans, method="exact")$diag,
+    compareMatchedClasses(gatunki, najlepsza_fixed, method="exact")$diag
+  ),
+  Sepal.Width = c(
+    compareMatchedClasses(gatunki, najgorsza_freq, method="exact")$diag,
+    compareMatchedClasses(gatunki, najgorsza_width, method="exact")$diag,
+    compareMatchedClasses(gatunki, najgorsza_kmeans, method="exact")$diag,
+    compareMatchedClasses(gatunki, najgorsza_fixed, method="exact")$diag
+  )
+)
+wsp_zgodnosci
+```
+
+\begin{itemize}
+\item Najbardziej skuteczne algorytmy cechy Petal.Length to k-means oraz Equal Frequency.
+\item Gorzej poradziła sobie metoda equal width ze względu na charakterystyczną pustą lukę między przedziałami.
+\item Różnica między najlepszą a najgorszą cechą jest widoczna. W przypadku najgorszej cechy Sepal.Width żadna z metod dyskretyzacji
+nie zdołała wyodrębnić znaczącego podziału, co objawia się w bardzo niskich współczynnikach zgodności dla tej zmiennej.
+\end{itemize}
+
+# Zadanie 2: Analiza składowych głównych (Principal Component Analysis (PCA))
+    
+Dane: City Quality of Life Dataset (plik uaScoresDataFrame.csv, zródlo: Kaggle/Teleport.org)
+
+<!--
+Zbiór danych zawiera wskaźniki opisujące jakość życia w wybranych miastach, 
+w tym m.in. takie charakterystyki jak: warunki mieszkaniowe, koszty utrzymania, 
+bezpieczeństwo, opieka zdrowotna, edukacja itp.
+
+Wszystkie cechy ilościowe przyjmują wartości w zakresie 0-10 (większa wartość 
+oznacza lepszy wynik).
+
+Dodatkowo mamy informację nt. lokalizacji danego miasta (zmienne UA_Continent 
+i UA_Country).
+-->
+
+
+
+## podpunkt a : dane
+
+
+Rozpoczynamy od wczytania danych  pliku csv.
+
+```{r, wczytanie_danych, include=FALSE}
+#wczytanie danych z pliku csv
+dane.2 <-  read.csv(file = "uaScoresDataFrame.csv", sep = ",", stringsAsFactors = TRUE)
+
+#podgląd danych
+head(dane.2)
+
+#usuwamy pierwszą kolumne, bo pełni rolę identyfikatora
+dane.2 <- dane.2[,-1]
+
+#dołączanie zmiennych
+attach(dane.2)
+
+str(dane.2)
+```
+
+Liczba cech wynosi `r ncol(dane.2)` a liczba rekordów wynosi `r nrow(dane.2)`.
+
+```{r, echo = FALSE}
+jakosciowe <- which(sapply(dane.2, is.factor))
+ilosciowe <- which(sapply(dane.2, is.numeric))
+```
+    
+Zmienne ilościowe to `r colnames(dane.2)[ilosciowe]` .
+    
+Zmienne jakościowe to `r colnames(dane.2)[jakosciowe]` .
+
+\begin{itemize}
+\item \textbf{UAName} (factor; 264 poziomy) – nazwa miasta
+\item \textbf{UACountry} (factor; 135 poziomów) – państwo, w którym znajduje się miasto
+\item \textbf{UAContinent} (factor; 6 poziomów: Africa, Asia, Europe, North America, Oceania, South America) – kontynent
+\item \textbf{Housing} (numeric; zakres: 0–10) – punktacja dotycząca dostępności i kosztów mieszkań
+\item \textbf{Cost of Living} (numeric; zakres: 0–10) – wskaźnik kosztów życia w danym mieście
+\item \textbf{Startups} (numeric; zakres: 0–10) – ocena powodzenia startupów
+\item \textbf{Venture Capital} (numeric; zakres: 0–10) – dostępność kapitału wysokiego ryzyka
+\item \textbf{Travel Connectivity} (numeric; zakres: 0.5–10) – jakość i łatwość połączeń komunikacyjnych
+\item \textbf{Commute} (numeric; zakres: 0–6.73) – ocena dojazdu do pracy
+\item \textbf{Business Freedom} (numeric; zakres: 0–10) – poziom swobody prowadzenia biznesu
+\item \textbf{Safety} (numeric; zakres: 1.34–10) – wskaźnik poziomu bezpieczeństwa
+\item \textbf{Healthcare} (numeric; zakres: 0–9.32) – jakość i dostępność opieki zdrowotnej
+\item \textbf{Education} (numeric; zakres: 0–9.71) – poziom i jakość systemu edukacji
+\item \textbf{Environmental Quality} (numeric; zakres: 1–9.95) – wskaźnik jakości środowiska
+\item \textbf{Economy} (numeric; zakres: 0–9.39) – ogólna ocena gospodarki
+\item \textbf{Taxation} (numeric; zakres: 0.5–10) – wskaźnik opodatkowania
+\item \textbf{Internet Access} (numeric; zakres: 1–9.72) – ocena dostępności do internetu
+\item \textbf{Leisure and Culture} (numeric; zakres: 0–10) – ocena możliwości do wypocznku i doświadczania kultury
+\item \textbf{Tolerance} (numeric; zakres: 1.41–9.74) – poziom tolerancji społecznej
+\item \textbf{Outdoors} (numeric; zakres: 0.5–7.93) – ocena dostępności aktywności na świeżym powietrzu
+\end{itemize}
+
+
+
+## podpunkt b: Przygotowanie danych
+<!--
+Wczytaj dane do przestrzeni roboczej R'a i zapoznaj się z ich podstawowymi 
+własnościami. Następnie wybierz podzbiór zawierający wyłącznie cechy ilościowe.
+Porównaj zmienność (wariancję) poszczególnych cech i spróbuj rozstrzygnąć czy
+konieczne jest zastosowanie standaryzacji 
+(Wskazówka: można w tym celu wykorzysta¢ np. wykresy pudełkowe).
+
+-->
+
+
+Wybieramy do analizy wyłącznie cechy ilościowe.
+```{r}
+# wybór danych zawierających wyłącznie cechy ilościowe
+dane.2.num <- dane.2[,ilosciowe]
+```
+
+
+
+
+Wyznaczamy wariancje poszczególnych cech. 
+```{r}
+#wariancje poszczególnych cech
+wariancja <- sapply(dane.2.num, var)
+```
+
+
+Sprawdzamy również konieczność standaryzacji danych na podstawie wykresów pudełkowych.
+```{r}
+# wykresy pudełkowe przed standaryzacją
+par(mar = c(10, 4, 4, 2))
+boxplot(dane.2.num, main = "Wykresy pudełkowe cech ilościowych", las = 2, col = "lightblue")
+
+# wykresy pudełkowe po standaryzacji
+dane.2.num.stand <- scale(dane.2.num)
+boxplot(dane.2.num.stand, main = "Wykresy pudełkowe cech ilościowych ustandaryzowane", las = 2, col = "orange")
+
+```
+
+## podpunkt c: Wyznaczenie składowych gównych
+<!--
+Wyznacz składowe główne i porównaj ich rozrzut wykorzystując wykresy pudełkowe.
+
+Wskazówka: do wyznaczenia składowych można wykorzystać funkcję prcomp() 
+           lub princomp(). 
+
+Analizując wektory ładunków (loadings) dla kilku pierwszych składowych 
+(np. PC1, PC2 i PC3), sprawdź, które zmienne mają największy wkład 
+(największe wagi). Spróbuj zinterpretować otrzymane składowe.
+-->
+
+
+
+```{r}
+# Wyznaczanie składowych głównych
+dane.pca <- prcomp(dane.2.num, scale. = TRUE)
+
+# porównanie rozrzutu składowych głównych za pomocą wykresów pudełkowych
+boxplot(dane.pca$x[, 1:3], main = "Rozrzut składowych głównych", col = "lightgreen", las = 2, ylab = "Wartość składowej")
+
+```
+
+
+Analizujemy wektory ładunków dla kilku pierwszych składowych głównych.
+```{r, include=FALSE}
+# wektory ładunków (loadings) dla PC1, PC2, PC3
+
+
+# PC1
+round(dane.pca$rotation[, 1], 2)
+
+# PC2
+round(dane.pca$rotation[, 2], 2)
+
+# PC3
+round(dane.pca$rotation[, 3], 2)
+```
+
+
+
+
+## podpunkt d: Zmienność odpowiadająca poszczególnym składowym
+
+<!--
+Zbadaj, jaki procent wyjaśnionej wariancji (zmienności) odpowiada poszczególnym 
+składowym głównym. W szczególno±ci, odpowiedz na pytanie, ile składowych 
+głównych jest potrzebnych do wyjaśnienia: 
+
+a) 80% lub 
+b) 90% 
+
+całkowitej zmienności danych.
+
+-->
+
+```{r}
+# wariancje
+wariancje <- dane.pca$sdev^2
+
+# frakcje wariancji
+variances <- wariancje/sum(wariancje)
+
+# skumulowane wariancje
+cumulative.variances <- cumsum(variances)
+
+df <- data.frame(nazwa = paste0("PC", 1:length(wariancje)), wariancja = wariancje, "frakcje wariancji" = variances, "skumulowane wariancje" = cumulative.variances)
+```
+
+
+```{r}
+# wykres słupkowy skumulowanej wariancji z naniesionymi poziomem 80%
+wykres <- barplot(cumulative.variances, 
+              main = "Skumulowana wariancja",
+              xlab = "Liczba składowych głównych", 
+              ylab = "Skumulowana wariancja",
+              ylim = c(0, 1), 
+              col = "orange",
+              names.arg = 1:length(cumulative.variances))
+abline(h = 0.8, col = "red", lty = 2, lwd = 2)
+```
+
+Do wyjaśnienia co najmniej 80% całkowitej zmienności danych potrzebne jest 7 składowych głównych.
+
+## podpunkt e: Wizualizacja danych wielowymiarowych
+```{r, fig.width=7, fig.height=6}
+# Kolory (mamy 6 etykiet kontynentów)
+length(unique(UA_Country))# jest 135 państw
+length(unique(UA_Continent))# jest 6 kontynentów
+kolory <- rainbow(6)
+
+# wykres w przestrzeni (PC1,PC2)
+plot(dane.pca$x[,1], dane.pca$x[,2], pch=16,
+     col = kolory[as.numeric(UA_Continent)])
+
+# Nanosimy tekst z nazwami miast
+text(dane.pca$x[,1], dane.pca$x[,2]+0.2, labels = UA_Name, cex=0.5)
+
+# dodajemy legendę względem nazw kontynentów
+legend("bottomright",legend = levels(UA_Continent), pch=16, cex=0.7, col=kolory)
+```
+Większość miast europejskich skupia się po lewej stronie osi PC1 i po dodatniej stronie PC2. Miasta północnej Ameryki znajdują się głównie w centrum chociaż zajmują pozycje na całym wykresie. Miasta afykańskie i azjatycjkie grupują się po prawej stronie wykresu i po ujemnych stronach PC2. Podobnie jak miasta południowej Ameryki. Miasta Oceani zajmują głównie lewy górny róg wykresu.
+
+
+
+
+## podpunkt f: Korelacja zmiennych
+<!-- 
+Wykorzystując dwuwykres (ang. biplot), zbadaj czy występuje istotna korelacja 
+między poszczególnymi zmiennymi. Wnioski otrzymane na podstawie analizy 
+dwuwykresu porównaj z wnioskami opartymi na macierzy korelacji (funkcja cor()). 
+-->
+
+```{r}
+# dwuwykres (biplot) przy pomocy pakietu factoextra
+library(factoextra)
+library(corrplot)
+
+# domyślne parametry
+fviz_pca_biplot(dane.pca)
+
+# usuwamy nazwy przypadków
+fviz_pca_biplot(dane.pca, label="var")
+
+# dodajemy kolory odpowiadające ustalonym grupom/klasom
+fviz_pca_biplot(dane.pca, label="var", col.ind = dane.2$UA_Continent)
+
+# dodajemy elipsy koncentracji
+fviz_pca_biplot(dane.pca, label="var", col.ind = dane.2$UA_Continent, addEllipses = TRUE)
+
+cor_matrix <- cor(dane.2.num)
+
+
+```
+Z wykresu możemy odczytać, że miasta które posiadają wysoką wartość dla kapitału wysokiego ryzyka mają również wysoki wskaźnik dla powodzenia startupów.
+Miasta z konkretnych kontynentów zazwyczaj grupują się mniej więcej niedaleko siebie. Wyjątel stanowi Azja, której rozrzut obserwujemy na całym wykresie.
+Wniosek związany z wartościami Venture Capital i Startups obserwujemy w macierzy korelacji w której dla tych konkretnych cech mamy wskaźnik o wyskości 0.8 w zaokrągleniu. Podobną zależność obserwujemy dla cech Housing i Cost of living oraz Education i Bussiness Freedom.
+
+## podpunkt g: Końcowe wnioski
+<!-- Krótko podsumuj wyniki analiz z poprzednich punktów. 
+
+Co ciekawego udało się zaobserwować? 
+
+Ile składowych potrzebujemy aby otrzymać zadowalającą reprezentację danych? 
+
+Czy (nie)zastosowanie standaryzacji miało istotny wpływ na otrzymane wyniki 
+i wnioski? 
+-->
+Miasta nie są rozrzucone losowo. Europa i Oceania tworzą grupę z wysoką jakością usług tj. edukacja i opieka zdrowotna, podczas gdy Ameryka Północna dominuje w startup'ach. Udało się również zaobserwować związek między takimi zmiennymi jak, Venture Capital i Startups oraz Housing i Cost of Living.
+
+Aby otrzymać zadowalającą reprezentację danych potrzebujemy 7 składowych.
+
+Nie zastosowanie standaryzacji miałoby istotny wpływ na otrzymane wyniki, ponieważ wybrane cechy zdominowałyby te o niższej wariancji w wynikach i na wykresach. Standaryzacja pozwoliła na "sprawiedliwe" porównanie tych cech i wyciągnięcie poprawnych wniosków.
+
+# Zadanie 3: Skalowanie wielowymiarowe (Multidimensional Scaling (MDS))
+    
+Dane: titanic_train (R-pakiet titanic)
+<!--
+- Zbiór danych zawiera wybrane charakterystyki opisujące pasażerów Titanica 
+  (w tym m.in. takie zmienne jak: wiek, płeć, miejsce rozpoczęcia podróży 
+  czy klasa pasażerska) wraz z informacją czy dana osoba przeżyła katastrofę 
+  (zmienna Survived).
+  
+- Dokładniejszy opis danych: https://www.kaggle.com/c/titanic/data
+
+-->
+
+
+## podpunkt a : dane
+## podpunkt b : Przygotowanie danych
+<!--
+Zapoznaj się z opisem danych i wczytaj je do przestrzeni roboczej R. 
+Sprawdź czy wszystkie typy zmiennych zostały poprawnie przypisane i w razie 
+potrzeby wykonaj odpowiednią konwersję
+
+(Wskazówka: w tym celu można wykorzystać funkcje as.factor(), as.ordered() itp.).
+Następnie usuń z danych zmienne pełniące rolę identyfikatorów pasażerów 
+(takie jak PassengerId, Name, Ticket i Cabin). 
+
+Sprawdź również, czy w danych występują brakujące wartości.
+
+Uwaga: kolumnę Survived traktujemy jako zmienną grupującą i nie będziemy jej 
+       wykorzystywali do przeprowadzenia redukcji wymiaru, a jedynie na etapie 
+       interpretacji wyników.
+
+
+-->
+
+```{r, include=FALSE}
+# opcjonalna instalacja pakietu, jeśli go nie mamy
+#install.packages("titanic")
+
+# dołączenie pakietu titanic
+library(titanic)
+
+# wczytanie danych titanic_train z tego pakietu
+dane3 <- titanic_train
+dim(dane3)
+str(dane3)
+summary(dane3)
+
+# konwersje typów cech
+dane3$Survived <- as.factor(dane3$Survived)
+dane3$Sex <- as.factor(dane3$Sex)
+dane3$Embarked <- as.factor(dane3$Embarked)
+dane3$Pclass <- as.ordered(dane3$Pclass)
+
+# Usuwamy niepotrzebne zmienne
+zmienne_do_usuniecia <- c("PassengerId", "Name", "Ticket", "Cabin")
+dane3 <- dane3[, !(names(dane3) %in% zmienne_do_usuniecia)]
+
+# czy w danych występują brakujące wartości?
+sum(is.na(dane3))
+colSums(is.na(dane3))
+```
+
+Do zrobienia:
+- opisać zbiór danych (liczba zmiennych, liczba obserwacji, typy zmiennych 
+                       i ich zakres/liczba poziomów)
+- krótko opisać poszczególne zmienne (jak w sprawozdaniu do listy 1)
+\begin{itemize}
+\item \textbf{Liczba obserwacji:} Zbiór zawiera 891 pasażerów.
+\item \textbf{Liczba zmiennych:} Zbiór opisany jest za pomocą 12 zmiennych.
+\item \textbf{Typy zmiennych:} W zbiorze znajdują się zmienne numeryczne, znakowe oraz jakościowe.
+\end{itemize}
+
+\begin{itemize}
+\item \textbf{PassengerId:} zmienna numeryczna, unikalny identyfikator każdego pasażera. Zakres: 1 - 891.
+\item \textbf{Survived:} zmienna jakościowa, informacja o tym, czy pasażer przeżył katastrofę. Posiada 2 poziomy: 0 (nie przeżył), 1 (przeżył).
+\item \textbf{Pclass:} zmienna jakościowa, klasa pasażera. Posiada 3 poziomy: 1 (pierwsza klasa), 2 (druga klasa), 3 (trzecia klasa).
+\item \textbf{Name:} zmienna tekstowa, imię, nazwisko oraz tytuł pasażera.
+\item \textbf{Sex:} zmienna jakościowa, płeć pasażera. Posiada 2 poziomy: "male" (mężczyzna) i "female" (kobieta).
+\item \textbf{Age:} zmienna numeryczna, wiek pasażera w latach. Zakres: 0.42 - 80.00. Występują w niej braki danych.
+\item \textbf{SibSp:} zmienna numeryczna, liczba rodzeństwa lub małżonków danego pasażera na pokładzie statku. Zakres: 0 - 8.
+\item \textbf{Parch:} zmienna numeryczna, liczba rodziców lub dzieci danego pasażera na pokładzie statku. Zakres: 0 - 6.
+\item \textbf{Ticket:} zmienna tekstowa, numer biletu.
+\item \textbf{Fare:} zmienna numeryczna, cena bilet. Zakres: 0.00 - 512.33.
+\item \textbf{Cabin:} zmienna tekstowa, numer kabiny. Zawiera bardzo dużo pustych wartości.
+\item \textbf{Embarked:} zmienna jakościowa, port zaokrętowania pasażera. Posiada 3 poziomy: "C" (Cherbourg), "Q" (Queenstown), "S" (Southampton).
+\end{itemize}
+
+
+
+
+
+
+## podpunkt c : Redukcja wymiaru na bazie MDS
+<!--
+Dla przygotowanych w punkcie b) danych wyznacz (z pominięciem zmiennej Survived)
+macierz odmienności (ang. dissimilarity matrix) i zastosuj wybrany wariant 
+skalowania wielowymiarowego (tj. skalowanie metryczne lub niemetryczne). 
+
+Jako wymiar docelowej przestrzeni przyjmij d = 2 lub 3. 
+
+Zbadaj jakość otrzymanego odwzorowania, wykorzystując w tym celu 
+diagram Reeda Sheparda.
+
+-->
+
+```{r, dev='png'}
+library(cluster)
+library(MASS)
+dane_mds <- na.omit(dane3)
+duplikaty <- duplicated(dane_mds[, -1])
+dane_mds <- dane_mds[!duplikaty, ]
+macierz_odmiennosci <- daisy(dane_mds[, -1], metric = "gower")
+wynik_mds <- isoMDS(macierz_odmiennosci, k = 2)
+shepard_data <- Shepard(macierz_odmiennosci, wynik_mds$points)
+
+plot(shepard_data, pch = ".", col = "blue",
+     xlab = "Oryginalne odległości",
+     ylab = "Odległości po odwzorowaniu MDS",
+     main = "Diagram Sheparda")
+lines(shepard_data$x, shepard_data$yf, lwd = 2, col = "red")
+```
+
+\begin{itemize}
+\item Zachowanie trendu (czerwona linia): Linia wznosi się, co oznacza, że główna zasada działa – im bardziej pasażerowie różnili się w danych, tym dalej od siebie leżą na naszej nowej mapie.
+\item Utrata informacji (rozrzut punktów): Niebieskie punkty są dość mocno rozproszone wokół czerwonej linii. Oznacza to, że ściśnięcie aż 11 cech do zaledwie 2 wymiarów było trudne.
+\end{itemize}
+
+## podpunkt d : Wizualizacja danych
+<!--
+Konstruując odpowiednie wykresy rozrzutu (2D lub 3D), przedstaw graficznie 
+wyniki redukcji wymiaru. Wykorzystując różne kolory, zaznacz przynależność
+poszczególnych jednostek do grup odpowiadających wartościom zmiennej Survived 
+(tj. Survived==0 i Survived==1). 
+
+Zinterpretuj otrzymane wyniki. 
+
+Czy widoczny jest podział obiektów na grupy (skupiska)? 
+
+Czy i w jakim stopniu jest on zgodny z informacją dot. przeżycia katastrofy?
+
+Czy na wykresie widoczne są obserwacje nietypowe (odstające)?
+
+Skonstruuj również analogiczne wykresy rozrzutu (2D lub 3D), zaznaczając 
+tym razem różnymi kolorami (lub symbolami) wartości (poziomy) zmiennej Sex 
+oraz Pclass. 
+
+Czy w tym przypadku widoczne na wykresie grupy (skupiska) są powiązane 
+z wartościami tych zmiennych?
+
+-->
+```{r, echo=FALSE}
+x <- wynik_mds$points[, 1]
+y <- wynik_mds$points[, 2]
+
+par(mfrow = c(2, 2))
+
+plot(x, y, col = as.numeric(dane_mds$Survived) + 1, pch = 16,
+     main = "MDS: Grupowanie wg Survived", xlab = "MDS 1", ylab = "MDS 2")
+legend("topright", legend = c("Nie przeżył (0)", "Przeżył (1)"), 
+       col = 2:3, pch = 16, cex = 0.8)
+
+plot(x, y, col = as.numeric(dane_mds$Sex) + 3, pch = 17,
+     main = "MDS: Grupowanie wg Sex", xlab = "MDS 1", ylab = "MDS 2")
+legend("topright", legend = levels(dane_mds$Sex), 
+       col = 4:5, pch = 17, cex = 0.8)
+
+plot(x, y, col = as.numeric(dane_mds$Pclass), pch = 18,
+     main = "MDS: Grupowanie wg Pclass", xlab = "MDS 1", ylab = "MDS 2")
+legend("topright", legend = levels(dane_mds$Pclass), 
+       col = 1:3, pch = 18, cex = 0.8)
+
+par(mfrow = c(1, 1))
+```
+\begin{itemize}
+\item \textbf{Podział na grupy (skupiska):} Na wykresach widać tworzenie się odrębnych skupisk. Obiekty nie są rozrzucone chaotycznie, lecz grupują się, co wynika z cech jakościowych.
+\item \textbf{Zgodność z informacją o przeżyciu:} Podział na grupy „Survived” jest widoczny, ale nie jest on idealnie odseparowany. Grupy pasażerów, którzy przeżyli, oraz tych, którzy nie przeżyli, nakładają się na siebie w wielu obszarach. Sugeruje to, że przeżycie nie zależało od jednej konkretnej cechy, lecz było wynikiem wielu czynników.
+\item \textbf{Wpływ Płci i Klasy:} Można zauważyć, że algorytm MDS bardzo wyraźnie odseparował mężczyzn od kobiet oraz pasażerów różnych klas biletowych. To te cechy w największym stopniu definiowały „podobieństwo” między pasażerami w oryginalnej macierzy odmienności.
+\item \textbf{Związek z katastrofą:} Porównując wykres Sex i Pclass z wykresem Survived, widać korelację – skupiska odpowiadające kobietom i pierwszej klasie pokrywają się w dużym stopniu z obszarami o większej gęstości osób oznaczonych jako te, które przeżyły katastrofę.
+\item \textbf{Obserwacje nietypowe (odstające):} Na brzegach wykresu widoczne są pojedyncze punkty znacznie oddalone od głównych skupisk.
+\end{itemize}
+
+
+
+
+
+  

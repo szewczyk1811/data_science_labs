@@ -1,0 +1,521 @@
+---
+title: "Sprawozdanie z listy 3"
+subtitle: "Eksploracja danych"
+author: "Patryk Szewczyk 287308, Jakub Woźniak 287331"
+date: "`r Sys.Date()`"
+output: 
+  pdf_document:
+    toc: true
+    fig_caption: yes
+    fig_width: 6.5 
+    fig_height: 5 
+    number_sections: true
+header-includes:
+   - \usepackage[OT4]{polski}
+   - \usepackage[utf8]{inputenc}
+   - \usepackage{graphicx}
+   - \usepackage{float}
+fontsize: 12pt 
+---
+
+    
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+knitr::opts_chunk$set(warning = FALSE, message = FALSE) 
+knitr::opts_chunk$set(fig.pos = "H", out.extra = "", fig.align = "center")
+    
+library(xtable)
+library(arules) 
+library(e1071)
+library(knitr)
+set.seed(123)
+```
+    
+    
+# Zadanie 1: Klasyfikacja na bazie modelu regresji liniowej.
+    
+## Podpunkt (a): Analizowane dane.
+<!--
+Ramka danych iris{pakiet datasets}. 
+Mamy K = 3 klasy oraz p = 4 zmienne objaśniające X = (PL, PW, SL, SW).
+-->
+Mamy 150 obserwacji. Każda obserwacja to wektor $(x_i, y_i)$ dla i = 1, 2, ..., 150. 
+
+Mamy 3 rozłączne klasy, co oznacza, że zmienna objaśniana $Y \in \{\text{setosa}, \text{versicolor}, \text{virginica}\}$. 
+
+Mamy 4 cechy. Wektor zmiennych objaśniających $X = (X_1, X_2, X_3, X_4)$ składa się z następujących pomiarów:
+
+* $X_1$ (`Sepal.Length` lub PL) – długość działki kielicha,
+* $X_2$ (`Sepal.Width` lub PW) – szerokość działki kielicha,
+* $X_3$ (`Petal.Length` lub SL) – długość płatka,
+* $X_4$ (`Petal.Width` lub SW) – szerokość płatka.
+
+
+```{r, echo = FALSE}
+data(iris)
+str(iris)
+table(iris$Species)
+```
+
+
+## Podpunkt (b): Podział danych na zbiór uczący i testowy
+<!-- 
+Podziel losowo dane na część uczącą (ang. learning set) 
+i testową (ang. test set), np. w proporcji:
+2/3 - zbiór ucz¡cy, 1/3 - zbiór testowy.
+-->
+```{r}
+n <- nrow(iris)
+
+podzial <- sample(1:n, size = 2/3*n, replace = FALSE)
+
+iris_train <- iris[podzial, ]
+iris_test <- iris[-podzial, ]
+```
+
+
+
+
+## Podpunkt (c): Konstrukcja klasyfikatora i wyznaczenie prognoz
+<!--
+Zastosuj model regresji liniowej do konstrukcji klasyfikatora na podstawie 
+danych uczących i wyznacz prognozowane etykietki klas dla przypadków 
+ze zbioru uczącego oraz przypadków ze zbioru testowego.
+
+Uwaga: Proszę pamiętać o poprawnym kodowaniu klas przy użyciu
+       zmiennych binarnych (ang. class indicators)!
+
+-->
+```{r}
+K <- 3
+n_train <- nrow(iris_train)
+Y <- matrix(0, nrow = n_train, ncol = K)
+etykietki_num <- as.numeric(iris_train$Species)
+for(k in 1:K) {
+  Y[etykietki_num == k, k] <- 1
+}
+colnames(Y) <- levels(iris_train$Species)
+
+X_train <- cbind(1, as.matrix(iris_train[, 1:4]))
+Beta <- solve(t(X_train) %*% X_train) %*% t(X_train) %*% Y
+n_test <- nrow(iris_test)
+X_test <- cbind(1, as.matrix(iris_test[, 1:4]))
+pred_train <- X_train %*% Beta
+pred_test  <- X_test %*% Beta
+
+pred_train_class <- levels(iris$Species)[max.col(pred_train)]
+pred_test_class  <- levels(iris$Species)[max.col(pred_test)]
+
+tabela_wynikow <- data.frame(
+  Prawdziwa_Klasa = iris_test$Species[1:6],
+  Wynik_Setosa = round(pred_test[1:6, "setosa"], 3),
+  Wynik_Versicolor = round(pred_test[1:6, "versicolor"], 3),
+  Wynik_Virginica = round(pred_test[1:6, "virginica"], 3),
+  Decyzja_Modelu = pred_test_class[1:6]
+)
+kable(tabela_wynikow, caption = "Przykładowe prognozy klasyfikatora liniowego (zbiór testowy)")
+```
+
+
+
+
+
+
+
+
+## Podpunkt (d): Ocena jakości modelu
+<!--
+Wyznacz macierz pomyek (ang. confusion matrix) oraz błąd klasyfikacji 
+na zbiorze uczącym oraz zbiorze testowym. Spróbuj zilustrować/zbadać 
+czy w tym przypadku obserwujemy zjawisko maskowania klas, o którym była 
+mowa na wykładzie.
+-->
+
+```{r, echo = FALSE}
+conf_train <- table(Prognoza = pred_train_class, Rzeczywiste = iris_train$Species)
+conf_train
+
+err_train <- mean(pred_train_class != iris_train$Species)
+
+conf_test <- table(Prognoza = pred_test_class, Rzeczywiste = iris_test$Species)
+conf_test
+
+err_test <- mean(pred_test_class != iris_test$Species)
+```
+Setosa mocno odstaje od reszty, więc model rozpoznaje ją w 100% bezbłędnie. Z kolei wszystkie pomyłki kumulują się wyłącznie na styku versicolor i virginica. Ponieważ analizujemy aż 4 różne cechy, nasz model ma więcej przestrzeni i nie maskuje versicolora całkowicie, nadal potrafi go rozpoznać. Jednak sam fakt, że klasyfikator myli tę klasę wyłącznie z jej większym sąsiadem, to objaw tego, że regresja liniowa po prostu słabo radzi sobie z grupami uwięzionymi w środku przestrzeni.
+
+
+
+
+## Podpunkt (e) Budowa modelu liniowego dla rozszerzonej przestrzeni cech
+
+<!--
+Powtórz konstrukcję modelu i ocenę jego dokładności (kroki c)-d)), tym razem
+budując model regresji po uzupełnieniu wyjściowych cech o składniki 
+wielomianowe stopnia 2 (tzn.: PL^2, PW^2, SL^2, SW^2, PLPW, PLSW, PLSL, PWSL,
+PWSW, SLSW). Porównaj dokładność klasyfikacji dla obu przypadków i zinterpretuj
+otrzymane wyniki.
+-->
+
+```{r, echo = FALSE}
+tworz_X_2 <- function(dane) {
+  PL <- dane[, 1]
+  PW <- dane[, 2]
+  SL <- dane[, 3]
+  SW <- dane[, 4]
+  cbind(1, PL, PW, SL, SW,
+        PL^2, PW^2, SL^2, SW^2,
+        PL * PW, PL * SL, PL * SW,
+        PW * SL, PW * SW,
+        SL * SW)
+}
+
+X_train_2 <- tworz_X_2(iris_train[, 1:4])
+X_test_2  <- tworz_X_2(iris_test[, 1:4])
+
+Beta_2 <- solve(t(X_train_2) %*% X_train_2) %*% t(X_train_2) %*% Y
+
+pred_train_2 <- X_train_2 %*% Beta_2
+pred_test_2  <- X_test_2 %*% Beta_2
+
+pred_train_class_2 <- levels(iris$Species)[max.col(pred_train_2)]
+pred_test_class_2  <- levels(iris$Species)[max.col(pred_test_2)]
+
+pred_train_class_2 <- factor(pred_train_class_2, levels = levels(iris$Species))
+pred_test_class_2  <- factor(pred_test_class_2, levels = levels(iris$Species))
+
+conf_train_2 <- table(Prognoza = pred_train_class_2, Rzeczywiste = iris_train$Species)
+conf_train_2
+err_train_2 <- mean(pred_train_class_2 != iris_train$Species)
+
+conf_test_2 <- table(Prognoza = pred_test_class_2, Rzeczywiste = iris_test$Species)
+conf_test_2
+err_test_2 <- mean(pred_test_class_2 != iris_test$Species)
+```
+
+Zestawiając ten model z regresją z podpunktu (d), wnioski są następujące:\newline
+-Błąd klasyfikacji drastycznie spada, w okolice zera. Dzięki większej liczbie parametrów model jest w stanie niemal idealnie dopasować się do danych treningowych. Problem maskowania klas zostaje tu praktycznie zniwelowany.\newline
+-Błąd klasyfikacji również okazał się niższy niż w modelu z podpunktu (d). Model nie nauczył się na pamięć losowego szumu z danych treningowych, ale faktycznie uchwycił prawdziwe, nieliniowe zależności występujące między wymiarami kwiatów. Nasz klasyfikator potrafi teraz znacznie precyzyjniej wyodrębnić problematyczną klasę versicolor. 
+
+
+# Zadanie 2: Porównanie metod klasyfikacji.
+    
+## Podpunkt (a): Wybór i zapoznanie się z danymi.
+<!--
+Zadanie wykonujemy dla jednego (wybranego) zbioru danych. 
+
+Do wyboru są następujące dane:
+
+- Glass {biblioteka mlbench}
+- Wine {biblioteka HDclassif}
+- PimaIndiansDiabetes2 {biblioteka mlbench}
+- Vehicle {biblioteka mlbench}
+- Sonar {biblioteka mlbench}
+
+Na wstępie proszę uważnie zapoznać się z opisem wybranego zbioru danych.
+
+Należy m.in. ustalić:
+
+- Ile mamy zmiennych (cech) i przypadków?
+
+- Ile mamy klas (grup) i która zmienna zawiera informacje o przynależności 
+  obiektu do konkretnej klasy (tzw. etykietki klas)?
+  
+- Czy występują jakieś specyficzne/nietypowe własności danych 
+  (np. brakujące lub nietypowe wartości, niestandardowe kodowanie 
+  niektórych wartości, itp.)?
+  
+- Czy wszystkie zmienne mają prawidłowo przypisane typy (w szczególności,
+  czy zmienna zawierająca etykietki klas jest zmienną typu factor)?
+
+-->
+Do zadania 2 wybrany został zbiór danych Wine z biblioteki HDclassif. Zbiór ten zawiera wyniki chemicznej analizy win pochodzących z trzech różnych upraw w tym samym regionie Włoch.
+
+
+* **Ile mamy zmiennych i przypadków?** Zbiór składa się z 178 obserwacji oraz 14 zmiennych. 
+* **Ile mamy klas i która zmienna zawiera etykietki?** Mamy 3 klasy oznaczające poszczególne odmiany wina. Zmienną przechowującą klasy jest kolumna o nazwie class (przyjmująca wartości 1, 2 lub 3). Pozostałe 13 zmiennych to cechy objaśniające (atrybuty takie jak zawartość alkoholu, magnezu, kwasowość itp.).
+* **Czy występują specyficzne/nietypowe własności danych?** Nie występują tu żadne brakujące wartości, nie ma też nietypowego kodowania, które wymagałoby dodatkowego czyszczenia.
+* **Czy wszystkie zmienne mają prawidłowo przypisane typy?** Zmienne objaśniające są poprawnie sformatowane jako liczbowe (numeryczne i całkowite). Kluczowym problemem w tym zbiorze jest to, że zmienna decyzyjna class domyślnie wczytuje się jako liczba całkowita. Aby poznane algorytmy klasyfikacji zadziałały w ogóle jako klasyfikatory, konieczna jest ręczna konwersja tej kolumny na zmienną typu factor.
+```{r, echo = FALSE}
+# install.packages("HDclassif")
+library(HDclassif)
+
+data(wine)
+dim(wine)
+sum(is.na(wine))
+wine$class <- as.factor(wine$class)
+str(wine)
+table(Klasy = wine$class)
+```
+
+
+
+
+## Podpunkt (b): Cel analizy.
+<!--
+Celem analizy jest zastosowanie poznanych algorytmów klasyfikacji 
+i szczegółowe porównanie ich dokładności. 
+
+Porównanie to powinno uwzględniać przynajmniej następujące algorytmy:
+
+- metoda k-najbliższych sąsiadów (k-Nearest Neighbors),
+- drzewa klasyfikacyjne (classification trees),
+- naiwny klasyfikator bayesowski (naïve Bayes classifier).
+
+Poniżej umieszczone są informacje nt. zagadnień, które powinny zostać
+uwzględnione w analizie.
+
+-->
+
+
+
+
+
+
+
+## Podpunkt (c): Wstępna analiza danych.
+<!--
+Wstępna analiza danych
+
+Wykorzystując poznane metody analizy opisowej, zbadaj najważniejsze własności 
+danych, w tym:
+
+- Jak wygląda rozkład klas w analizowanym zbiorze i czy obserwujemy istotne 
+  dysproporcje w liczebności poszczególnych grup? 
+  
+  Jaki błąd klasyfikacji otrzymalibyśmy przypisując wszystkie obiekty 
+  do (jednej) najczęściej występującej klasy?
+  
+- Czy obserwujemy istotne różnice w zmienności (wariancji) poszczególnych cech,
+  co może oznaczać konieczność zastosowania standaryzacji w przypadku 
+  niektórych algorytmów klasyfikacyjnych?
+  
+- Które zmienne charakteryzują się najlepszymi zdolnościami 
+  dyskryminacyjnymi/predykcyjnymi (tzn. najlepiej separują obiekty należące
+  do różnych klas)?
+-->
+
+
+```{r}
+tabela_klas <- table(wine$class)
+prop_klas <- prop.table(tabela_klas)
+tabela_klas
+prop_klas
+
+blad_bazowy <- 1 - max(prop_klas)
+blad_bazowy
+```
+Rozkład klas w zbiorze wine jest w miarę zrównoważony. Najliczniejszą klasą jest klasa 2. Przy sytuacji, w której przypisujemy wszystkie obiekty do najczęstszej klasy, otrzymalibyśmy błąd 60%.
+
+
+```{r}
+wariancje <- sapply(wine[, -1], var)
+sort(wariancje, decreasing = TRUE)
+```
+
+Różnice w wariancjach są bardzo duże. Od prawie 100 tys. do wartości ułamków dziesiętnych. Pokazuje to, że zbiór potrzebuje być ustandaryzowany przy niektórych algorytmach, aby uniknąć dominacji jednej zmiennej.
+
+```{r, echo = FALSE}
+f_values <- sapply(wine[, -1], function(x) {
+  summary(aov(x ~ wine$class))[[1]][1, "F value"]
+})
+sort(f_values, decreasing = TRUE)
+
+```
+Aby ocenić, które zmienne najlepiej separują poszczególne odmiany wina, wykorzystano analizę wariancji (ANOVA) i wyciągnięto statystykę F. Im wyższa wartość tej statystyki, tym silniej wartości danej cechy różnią się między klasami, co czyni ją świetnym predyktorem. Z powyższego rankingu wynika, że najwyższe zdolności dyskryminacyjne posiadają zmienne ze szczytu zestawienia (przede wszystkim V7, V1, V13). To właśnie te atrybuty w największym stopniu definiują różnice między trzema badanymi gatunkami win.
+
+
+
+
+
+
+
+## Podpunkt (d): Ocena dokładności klasyfikacji i porównanie metod.
+<!--
+
+- Porównaj dokładność klasyfikacji rozważanych algorytmów, dzieląc oryginalny
+  zbiór danych (w odpowiedniej proporcji) na zbiór uczący (learning set) 
+  i zbiór testowy (test set). Do oceny dokładności wykorzystaj macierz pomyłek
+  (confusion matrix) oraz błąd klasyfikacji. Szczegółowo zinterpretuj 
+  otrzymane wyniki. W szczególności porównaj błędy klasyfikacji 
+  na zbiorze uczącym i testowym.
+  
+- Do porównania metod wykorzystaj następnie wybrany, bardziej zaawansowany 
+  schemat oceny dokładności, np. wielokrotny podział na zbiór uczący i testowy,
+  metodę cross-validation lub schemat typu bootstrap. Porównaj wnioski dotyczące
+  skuteczności metod z tymi otrzymanymi na podstawie pojedynczego podziału 
+  na zbiór uczący i testowy.
+  
+  Zachęcam do porównania wyników dla różnych schematów.
+
+-->
+```{r, echo = FALSE}
+library(class)
+library(rpart)
+library(e1071)
+
+n_wino <- nrow(wine)
+podzial_wino <- sample(1:n_wino, size = 2/3 * n_wino, replace = FALSE)
+
+wino_train <- wine[podzial_wino, ]
+wino_test <- wine[-podzial_wino, ]
+
+wino_train_stand <- scale(wino_train[, -1])
+wino_test_stand <- scale(wino_test[, -1])
+
+train_labels <- wino_train$class
+test_labels <- wino_test$class
+#KNN
+cat("=========KNN=========\n")
+knn_pred_train <- knn(train = wino_train_stand, test = wino_train_stand, cl = train_labels, k = 3)
+knn_pred_test <- knn(train = wino_train_stand, test = wino_test_stand, cl = train_labels, k = 3)
+
+cat("Błąd klasyfikacji (zbiór uczący):", mean(knn_pred_train != train_labels),"\n")
+table(Prognoza = knn_pred_test, Rzeczywiste = test_labels)
+cat("Błąd klasyfikacji (zbiór testowy):", mean(knn_pred_test != test_labels))
+#TREE
+cat("=========TREE=========\n")
+tree_model <- rpart(class ~ ., data = wino_train, method = "class")
+tree_pred_train <- predict(tree_model, wino_train, type = "class")
+tree_pred_test <- predict(tree_model, wino_test, type = "class")
+
+cat("Błąd klasyfikacji (zbiór uczący):", mean(tree_pred_train != train_labels),"\n")
+table(Prognoza = tree_pred_test, Rzeczywiste = test_labels)
+cat("Błąd klasyfikacji (zbiór testowy):", mean(tree_pred_test != test_labels),"\n")
+#NB
+cat("=========NB=========\n")
+nb_model <- naiveBayes(class ~ ., data = wino_train)
+nb_pred_train <- predict(nb_model, wino_train)
+nb_pred_test <- predict(nb_model, wino_test)
+
+cat("Błąd klasyfikacji (zbiór uczący):", mean(nb_pred_train != train_labels),"\n")
+table(Prognoza = nb_pred_test, Rzeczywiste = test_labels)
+cat("Błąd klasyfikacji (zbiór testowy):", mean(nb_pred_test != test_labels),"\n")
+```
+
+Na pojedynczym podziale k-NN na wystandaryzowanych danych oraz Naiwny Bayes radzą sobie bardzo dobrze. Drzewa klasyfikacyjne wykazują zazwyczaj nieco większy błąd. Widać też różnicę w błędach uczących i testowych, w k-NN błąd uczący jest bardzo niski, podczas gdy drzewa wykazują tendencję do nieco gorszych wyników.
+
+
+```{r, echo = FALSE}
+k_folds <- 10
+folds <- sample(rep(1:k_folds, length.out = n_wino))
+
+cv_errors_knn <- numeric(k_folds)
+cv_errors_tree <- numeric(k_folds)
+cv_errors_nb <- numeric(k_folds)
+
+for(i in 1:k_folds) {
+  test_idx <- which(folds == i)
+  train_cv <- wine[-test_idx, ]
+  test_cv <- wine[test_idx, ]
+
+  train_stand <- scale(train_cv[, -1])
+  test_stand <- scale(test_cv[, -1])
+  
+  # kNN
+  pred_k <- knn(train_stand, test_stand, train_cv$class, k=3)
+  cv_errors_knn[i] <- mean(pred_k != test_cv$class)
+  
+  # Tree
+  m_tree <- rpart(class ~ ., data = train_cv, method = "class")
+  pred_t <- predict(m_tree, test_cv, type="class")
+  cv_errors_tree[i] <- mean(pred_t != test_cv$class)
+  
+  # NB
+  m_nb <- naiveBayes(class ~ ., data = train_cv)
+  pred_n <- predict(m_nb, test_cv)
+  cv_errors_nb[i] <- mean(pred_n != test_cv$class)
+}
+
+cat("Średni błąd CV dla k-NN:", mean(cv_errors_knn),"\n")
+cat("Średni błąd CV dla Drzew:", mean(cv_errors_tree),"\n")
+cat("Średni błąd CV dla Naiwnego Bayesa:", mean(cv_errors_nb),"\n")
+```
+
+Walidacja krzyżowa potwierdza dokładność k-NN na wystandaryzowanych cechach oraz Naiwnego Bayesa. Błędy drzew decyzyjnych w rygorystycznym teście często wzrastają w porównaniu do pojedynczego podziału, co udowadnia większą wariancję metody podziału jednorazowego.
+
+
+
+
+## Podpunkt (e): Różne parametry i różne podzbiory cech.
+<!--
+
+Przeprowadzając porównanie dokładności klasyfikacji (patrz podpunkt d), 
+uwzględnij:
+
+- różne kombinacje (podzbiory) zmiennych wykorzystanych do konstrukcji 
+  klasyfikatorów, w szczególno±ci wszystkie zmienne oraz wybrany podzbiór 
+  zmiennych o najlepszej zdolności dyskryminacyjnej. 
+  
+  Wskazówka: do wyboru "najbardziej obiecujących" kombinacji zmiennych
+             można wykorzystać wnioski otrzymane w podpunkcie c).
+             
+- różny dobór parametrów dla poszczególnych metod (np. różną liczbę sąsiadów 
+  w metodzie k-NN, różne parametry dla algorytmu konstrukcji 
+  drzew klasyfikacyjnych itp.)
+
+-->
+
+
+
+```{r, echo = FALSE}
+top_dysk <- c("class", "V7", "V1", "V13")
+wino_top <- wine[, top_dysk]
+
+wino_top_train <- wino_top[podzial_wino, ]
+wino_top_test <- wino_top[-podzial_wino, ]
+
+top_train_stand <- scale(wino_top_train[, -1])
+top_test_stand <- scale(wino_top_test[, -1])
+
+k_values <- c(1, 3, 5, 7, 11)
+k_errors <- numeric(length(k_values))
+
+for(i in seq_along(k_values)) {
+  pred <- knn(train = top_train_stand, test = top_test_stand, 
+              cl = wino_top_train$class, k = k_values[i])
+  k_errors[i] <- mean(pred != wino_top_test$class)
+  cat("Błąd testowy k-NN (k=", k_values[i], ") dla 3 najlepszych cech:", k_errors[i], "\n")
+}
+
+tree_model_cp <- rpart(class ~ ., data = wino_train, method = "class", 
+                       control = rpart.control(cp = 0.05, minsplit = 10))
+tree_pred_cp <- predict(tree_model_cp, wino_test, type = "class")
+cat("\nBłąd testowy Drzewa (zmienione parametry cp=0.05, minsplit=10):", 
+    mean(tree_pred_cp != wino_test$class), "\n")
+```
+
+## Podpunkt (f): Końcowe wnioski - podsumowanie.
+<!--
+
+Na podstawie przeprowadzonej analizy, spróbuj odpowiedzie¢ na następujące 
+pytania:
+
+- Dla jakiego podzbioru zmiennych predykcyjnych i dla jakich parametrów 
+  poszczególnych metod otrzymujemy najlepsze wyniki?
+  
+- Która z metod klasyfikacyjnych daje lepsze, a które gorsze rezultaty 
+  w przypadku analizowanych danych?
+  
+- Czy wybór schematu oceny dokładności miał istotny wpływ na wnioski 
+  dotyczące skuteczności metod?
+
+-->
+
+
+Bardzo dobre wyniki dla modelu k-NN otrzymujemy korzystając z wystandaryzowanego pełnego zestawu danych. Warto jednak zauważyć, że ograniczenie przestrzeni wymiarów do zaledwie trzech najlepiej dyskryminujących cech (V7, V1, V13) nie powoduje mocnego spadku skuteczności, algorytmy nadal dobrze separują klasy.
+
+Najlepsze wyniki klasyfikacji uzyskano przy użyciu Naiwnego Klasyfikatora Bayesowskiego oraz metody k-najbliższych sąsiadów. Algorytm k-NN również charakteryzuje się bardzo niskim błędem predykcji, jednak jego skuteczność jest ściśle uwarunkowana przeprowadzeniem wcześniejszej standaryzacji danych.
+Najgorsze rezultaty odnotowano dla drzew klasyfikacyjnych.
+
+
+Tak, choć pojedynczy podział na zbiór uczący i testowy bywał zwodniczy. W niektórych podziałach testowych drzewo decyzyjne potrafiło trafić "szczęśliwie" w przypadki, sztucznie zaniżając swój błąd. Dopiero zastosowanie walidacji krzyżowej ustabilizowało wariancję błędu i obnażyło słabsze zdolności algorytmu drzew. Zaawansowane schematy ewaluacji dają pewność, że wniosek nie opiera się na szczęśliwym losowaniu nasiona.
+
+
+
+
+
+
+
+
+

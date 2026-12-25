@@ -1,0 +1,456 @@
+---
+title: "Szablon raportu"
+author: "Jakub Woźniak, album 287331, Patryk Szewczyk, album 287308"
+date: "2026-03-18"
+output:
+  html_document:
+    toc: true
+    df_print: paged
+  pdf_document:
+    toc: true
+    fig_caption: true
+    fig_width: 5
+    fig_height: 4
+    number_sections: true
+header-includes:
+- \usepackage[OT4]{polski}
+- \usepackage[utf8]{inputenc}
+- \usepackage{graphicx}
+- \usepackage{float}
+- \usepackage{xcolor}
+- \newcommand{\kb}[1]{\textcolor{blue}{#1}}
+subtitle: Eksploracja danych
+fontsize: 12pt
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+knitr::opts_chunk$set(warning = FALSE, message = FALSE) 
+knitr::opts_chunk$set(fig.pos = "H", out.extra = "", fig.align = "center")
+    
+library(xtable) 
+library(e1071)
+```    
+    
+# Etap 1: Przygotowanie danych. Podstawowe informacje o danych.
+    
+## Podpunkt (a)
+    
+Wczytujemy dane z pliku *WA_Fn-UseC_-Telco-Customer-Churn.csv*.
+    
+```{r wczytanie danych, echo=FALSE}
+    
+# wczytanie danych z pliku csv
+
+dane <- read.csv(file = "WA_Fn-UseC_-Telco-Customer-Churn.csv",
+                 sep = ",",
+                 stringsAsFactors = TRUE)
+
+# dołączanie zmiennych
+
+attach(dane)
+
+
+str(dane)
+```
+
+
+
+## Podpunkt (b)
+
+**Jaki jest rozmiar danych (liczba przypadków i cech)?**
+      
+Liczba cech wynosi `r ncol(dane)` a liczba rekordów wynosi `r nrow(dane)`.
+    
+Poszczególne cechy to
+\begin{itemize}
+\item \textbf{gender} (factor; 2 poziomy: Female/Male) - płeć klienta
+\item \textbf{SeniorCitizen} (numeric; zakres: 0-1) - informacja czy klient jest emerytem
+\item \textbf{Partner} (factor; 2 poziomy: No, Yes) – czy klient posiada partnera
+\item \textbf{Dependents} (factor; 2 poziomy: No, Yes) – czy klient posiada osoby na utrzymaniu
+\item \textbf{tenure} (numeric; zakres: 0–72) – staż klienta w firmie (liczba miesięcy)
+\item \textbf{PhoneService} (factor; 2 poziomy: No, Yes) – czy klient korzysta z usług telefonicznych
+\item \textbf{MultipleLines} (factor; 3 poziomy: No, No phone service, Yes) – czy klient posiada wiele linii
+\item \textbf{InternetService} (factor; 3 poziomy: DSL, Fiber optic, No) – rodzaj linii internetowej
+\item \textbf{OnlineSecurity} (factor; 3 poziomy: No, No internet service, Yes) – czy klient posiada usługę ochrony online
+\item \textbf{OnlineBackup} (factor; 3 poziomy: No, No internet service, Yes) – czy klient posiada usługę kopii zapasowej online
+\item \textbf{DeviceProtection} (factor; 3 poziomy: No, No internet service, Yes) – czy klient posiada usługę ochrony urządzenia
+\item \textbf{TechSupport} (factor; 3 poziomy: No, No internet service, Yes) – czy klient posiada wsparcie techniczne
+\item \textbf{StreamingTV} (factor; 3 poziomy: No, No internet service, Yes) – czy klient korzysta ze strumieniowania TV
+\item \textbf{StreamingMovies} (factor; 3 poziomy: No, No internet service, Yes) – czy klient korzysta ze strumieniowania filmów
+\item \textbf{Contract} (factor; 3 poziomy: Month-to-month, One year, Two year) – typ zawartej umowy
+\item \textbf{PaperlessBilling} (factor; 2 poziomy: No, Yes) – czy klient korzysta z faktury elektronicznej
+\item \textbf{PaymentMethod} (factor; 4 poziomy: Bank transfer, Credit card, Electronic check, Mailed check) – metoda płatności 
+\item \textbf{MonthlyCharges} (numeric; zakres: 18.25–118.75) – wysokość miesięcznej opłaty
+\item \textbf{TotalCharges} (numeric; zakres: 18.8–8684.8) – łączna kwota opłat naliczona klientowi
+\item \textbf{Churn} (factor; 2 poziomy: No, Yes) – informacja, czy klient zrezygnował z usług
+\end{itemize}
+
+    
+**Jakie są typy poszczególnych cech?**
+      
+```{r, echo = FALSE}
+# Dzielimy zmienne na [jakosciowe] i [ilosciowe] 
+jakosciowe <- which(sapply(dane, is.factor))
+ilosciowe <- which(sapply(dane, is.numeric))
+```
+    
+Zmienne ilościowe to `r colnames(dane)[ilosciowe]` .
+    
+Zmienne jakościowe to `r colnames(dane)[jakosciowe]` .
+    
+    
+**Czy wszystkie cechy występujące w danych będą przydatne w analizie? W szczególności: czy w danych występuje cecha(y), które pełnią rolę identyfikatorów klientów? Jeżeli tak, to  wskaż te cechy i usuń je przed dalszą analizą.**
+      
+```{r, echo=FALSE}
+# Sprawdzamy liczbę poziomów dla cechy ...
+
+poziomy <- length(levels(customerID))
+```
+    
+Zmienna `customerID` ma `r poziomy` wierszy i pełni rolę identyfikatora klientów więc ją usuwamy.
+    
+```{r, echo = FALSE}
+# usuwamy cechę ...
+dane <- dane[, -1]
+```
+
+**Czy w danych występują brakujące obserwacje? Jeżeli tak, to jak są one kodowane?**
+      
+```{r, echo = FALSE}
+# liczbe brakujacych obserwacji 
+brakujace <- sum(is.na(dane))
+brakujace
+```
+
+```{r, echo = FALSE}
+# połozenie brakujacych obserweacji 
+xtab.na1 <- data.frame("Ilosc brakujacych obserwacji" = colSums(is.na(dane)))
+xtab.na1
+```
+    
+Informacja na temat braków danych (numery wierszy i nazwy cech) są podane 
+w tabeli \ref{tab.na.dane}.
+    
+```{r Braki danych, echo=FALSE, results='asis'}
+tab.na <- which(is.na(dane), arr.ind = TRUE)
+tab.na[,2] <- colnames(dane)[tab.na[,2]]
+
+colnames(tab.na) <- c("Wiersz","Cecha")
+rownames(tab.na) <- NULL
+
+xtab.na <- xtable(tab.na,
+                  caption = "Braki w danych.",
+                  label = "tab.na.dane")
+print(xtab.na,
+      type="latex",
+      table.placement = "H",
+      comment=FALSE,
+      include.rownames=FALSE)
+```
+
+    
+```{r, echo = FALSE}
+# usuwamy wiersze zawierajace NA
+dane <- na.omit(dane)
+    
+# ponownie dołączamy zmienne
+attach(dane)
+
+```
+    
+Liczba usuniętych brakujących obserwacji to `r brakujace` .
+
+**Czy w danych występują nietypowe wartości (np. niestandardowe kodowanie brakujących obserwacji)?**
+      
+```{r, echo = FALSE}
+sapply(dane[, sapply(dane, is.factor)], unique)
+```
+    
+Wniosek:Analiza unikalnych wartości nie wykazała niestandardowego kodowania braków np. znaków zapytania.
+Wszystkie braki danych zostały usunięte.
+
+# Etap 2: Analiza opisowa - wskaźniki sumaryczne i wykresy
+
+## Podpunkt (a)
+    
+**Wyznacz podstawowe wskaźniki sumaryczne (miary położenia i rozproszenia) dla poszczególnych cech/zmiennych.**
+  
+```{r, miary_polozenia, echo=FALSE, results='asis'}
+zmienne_numeryczne <- colnames(dane)[sapply(dane, is.numeric)]
+for (i in seq_along(zmienne_numeryczne)) {
+  nazwa <- zmienne_numeryczne[i]
+  cecha <- dane[[nazwa]]
+  df_pol <- t(as.matrix(summary(cecha)))
+  rownames(df_pol) <- nazwa
+  
+  tab_pol <- xtable(df_pol,
+                    caption = paste0("Miary położenia dla zmiennej ", nazwa),
+                    label = paste0("tab:pol_", nazwa))
+  print(tab_pol, table.placement = "H", comment = FALSE)
+}
+
+```
+    
+    
+```{r, miary_rozproszenia, echo=FALSE, results='asis'}
+for (i in seq_along(zmienne_numeryczne)) {
+  nazwa <- zmienne_numeryczne[i]
+  cecha <- dane[[nazwa]]
+  
+  df_rozp <- matrix(c(sd(cecha), IQR(cecha), max(cecha) - min(cecha)),
+                    nrow = 1, ncol = 3)
+  colnames(df_rozp) <- c("odchylenie std.", "rozstęp mkw.", "rozstęp")
+  rownames(df_rozp) <- nazwa
+  
+  tab_rozp <- xtable(df_rozp,
+                     caption = paste0("Miary rozproszenia dla zmiennej ", nazwa),
+                     label = paste0("tab:rozp_", nazwa))
+  print(tab_rozp, table.placement = "H", comment = FALSE)
+}
+```
+
+## Podpunkt (b)
+    
+**Zilustruj rozkład poszczególnych cech/zmiennych za pomocą odpowiednich wykresów (wykresy słupkowe, histogramy, wykresy pudełkowe itp.).**
+      
+Zaczynamy od wykresów dla zmiennych ilościowych.
+
+```{r, zmienne_ilosciowe, echo=FALSE, fig.height=3}
+zmienne_ilosciowe_kluczowe <- c("tenure", "MonthlyCharges", "TotalCharges")
+for (nazwa in zmienne_ilosciowe_kluczowe) {
+  cecha <- dane[[nazwa]]
+  par(mfrow = c(1, 2), mar = c(4, 4, 3, 1))
+  h <- hist(cecha, plot = FALSE)
+  hist(cecha, 
+       main = paste("Histogram:", nazwa), 
+       xlab = nazwa, 
+       col = "orange", 
+       border = "white", 
+       prob = TRUE)
+  lines(density(cecha), col = "magenta", lwd = 2)
+  boxplot(cecha, 
+          main = paste("Boxplot:", nazwa), 
+          col = "lightblue", 
+          horizontal = TRUE)
+  par(mfrow = c(1, 1))
+}
+```
+
+A teraz wykresy dla dla zmiennych jakościowych.
+```{r, zmienne_jakosciowe, echo=FALSE, fig.height=3.5}
+zmienne_jakosciowe_kluczowe <- c("Churn", "Contract", "InternetService")
+par(mfrow = c(2, 2), mar = c(4, 4, 3, 1))
+for (nazwa in zmienne_jakosciowe_kluczowe) {
+  tab_licznosci <- table(dane[[nazwa]])
+  barplot(tab_licznosci, 
+          main = paste("Rozkład cechy:", nazwa), 
+          col = "steelblue", 
+          ylab = "Liczba klientów",
+          las = 1,
+          cex.names = 0.8)
+}
+```
+    
+    
+## Podpunkt (c)
+    
+**Wykorzystując wykresy rozrzutu dla par zmiennych ciągłych, przeanalizuj czy występują istotne (np. liniowe) zależności pomiędzy zmiennymi.**
+
+```{r, echo = FALSE, results='asis'}
+# współczynnik korelacji 
+xtable(data.frame(cor(cbind(SeniorCitizen, tenure, MonthlyCharges, TotalCharges))), caption = "tabela współczynnika korelacji")
+```
+    
+```{r, wykresy_rozrzutu, results='asis', echo = FALSE, dev='png'}
+# wykres rozrzutu dla pary zmiennych ilościowych ciągłych
+pairs(cbind(SeniorCitizen, tenure, MonthlyCharges, TotalCharges))
+```
+    
+## Podpunkt (d)
+    
+**Zinterpretuj otrzymane rezultaty, w szczególności odpowiadając na pytania:**
+      
+**
+(1) Jaki jest zakres możliwych wartości dla poszczególnych zmiennych?\newline
+**
+Na podstawie przeprowadzonych analiz oraz statystyk opisowych, zakresy wartości dla kluczowych zmiennych prezentują się następująco:
+\begin{itemize}
+  \item \textbf{tenure}: staż klientów mieści się w przedziale od 0 do 72 miesięcy.
+  \item \textbf{MonthlyCharges}: miesięczne opłaty wahają się od 20 do 120 jednostek.
+  \item \textbf{TotalCharges}: całkowite opłaty przyjmują wartości od 0 do 9000 jednostek.
+  \item \textbf{Zmienne jakościowe (Churn, Contract, InternetService)}: przyjmują wartości dyskretne zgodnie ze swoimi poziomami (od 2 do 3 kategorii).      
+\end{itemize}      
+      
+**
+(2) W przypadku zmiennych ilościowych:\newline
+    i. Czy wszystkie zmienne mają rozkład symetryczny?\newline
+Analiza histogramów oraz miar położenia wskazuje, że badane zmienne nie mają rozkładu symetrycznego:
+\begin{itemize}
+\item Zmienna \textbf{tenure} wykazuje rozkład zbliżony do dwumodalnego, z wyraźnymi skupieniami klientów o bardzo krótkim oraz bardzo długim stażu.
+\item \textbf{MonthlyCharges} posiada wyraźną asymetrię – duża liczba obserwacji skupia się przy niskich wartościach (ok. 20 jednostek), co odpowiada podstawowym pakietom usług.
+\item \textbf{TotalCharges} charakteryzuje się silną asymetrią prawostronną, co oznacza, że większość klientów wygenerowała stosunkowo niskie opłaty całkowite w porównaniu do rekordzistów
+\end{itemize} 
+    ii. Które cechy charakteryzują się największą zmiennością?\newline
+Biorąc pod uwagę różnicę między maksimum a minimum, największą zmiennością bezwzględną cechuje się zmienna \textbf{TotalCharges} (rozstęp powyżej 8600 jednostek). W kontekście stażu, zmienna \textbf{tenure} również wykazuje duże zróżnicowanie.
+**
+
+    
+**
+(3) W przypadku zmiennych jakościowych:\newline
+      i. Co można powiedzieć o częstości przyjmowania poszczególnych kategorii?\newline
+\begin{itemize} 
+\item \textbf{Churn}: Większość klientów w zbiorze to klienci lojalni (kategoria "No"), jednak grupa osób rezygnujących ("Yes") jest znacząca i stanowi istotny odsetek.
+\item \textbf{Contract}: Najczęściej wybieranym typem umowy jest kontrakt miesięczny (Month-to-month).
+\item \textbf{InternetService}: Największą popularnością cieszy się Fiber optic oraz technologia DSL. Stosunkowo niewielka grupa klientów nie korzysta z usług internetowych w ogóle.
+\end{itemize} 
+**
+ 
+      
+# Etap 3: Analiza opisowa z podziałem na grupy
+      
+## Podpunkt (a)
+      
+**
+Przeprowadź analizę opisową, podobnie jak w etapie 2 (wyznaczając wskaźniki 
+opisowe i podstawowe wykresy), tym razem jednak z podziałem na dwie grupy:\newline
+grupa 1: Churn==’Yes’ – grupa klientów, którzy odeszli (zrezygnowali), \newline
+grupa 2: Churn==’No’ – grupa lojalnych klientów (korzystają dalej z usług firmy).
+**
+
+Możemy podzielić dane zgodnie z wartościami zmiennej *Churn*
+
+```{r}
+dane.lojalni <- dane[Churn=="No",]
+dane.odeszli <- dane[Churn=="Yes",]
+
+MonthlyCharges.lojalni <- dane.lojalni[, "MonthlyCharges"]
+MonthlyCharges.odeszli <- dane.odeszli[,"MonthlyCharges"]
+```
+
+i następnie przeprowadzić analizę opisową analogicznie jak w etapie 2 np.
+zobaczyć tabelę \ref{tab:mc1}
+
+```{r, results="asis", echo = FALSE}
+tab.mc.1 <- data.frame(lojalni = 
+as.numeric(summary(MonthlyCharges.lojalni)),
+                        odeszli = 
+as.numeric(summary(MonthlyCharges.odeszli)))
+
+rownames(tab.mc.1) <- c("min", "Q1", "mediana", "średnia", "Q3", "max")
+
+xtab.mc.1 <- xtable(tab.mc.1,
+                    caption="Miary położenia dla zmiennej
+                              MonthlyCharges w grupach klientow",
+                    label="tab:mc1")
+print(xtab.mc.1, table.placement = "H", comment=FALSE)
+```
+Sprawdźmy jeszcze histogramy w tych dwóch grupach
+
+```{r, fig.height=7, echo = FALSE}
+par(mfrow=c(2,1))
+zakres <- range(MonthlyCharges)
+
+hist(MonthlyCharges.lojalni,
+     xlim=zakres, prob=T, col="green",
+     main="Histogram dla zmiennej MonthlyCharges - grupa klientów lojalnych")
+
+hist(MonthlyCharges.odeszli,
+     xlim=zakres, prob=T, col="red",
+     main="Histogram dla zmiennej MonthlyCharges - grupa klientów, którzy odeszli")
+
+par(mfrow=c(1,1))
+```
+
+<!-- Można też to zrobić na jednym wykresie: -->
+
+<!-- ```{r} -->
+<!-- zakres <- range(MonthlyCharges) -->
+<!-- col.no <- rgb(0, 1, 0, 0.5) -->
+<!-- col.yes <- rgb(1, 0, 0, 0.5) -->
+
+<!-- hist(MonthlyCharges.lojalni, -->
+<!--      xlim=zakres, prob=T, col=col.no, xlab="MonthlyCharges", -->
+<!--      main="Histogram dla zmiennej MonthlyCharges - grupa klientów lojalnych") -->
+
+<!-- hist(MonthlyCharges.odeszli, -->
+<!--      xlim=zakres, prob=T, col=col.yes, -->
+<!--      main="Histogram dla zmiennej MonthlyCharges - grupa klientów, którzy odeszli", -->
+<!--      add=TRUE) -->
+
+<!-- legend("topright", fill=c(col.no, col.yes), -->
+<!--        legend=levels(as.factor(Churn))) -->
+<!-- ``` -->
+
+
+## Podpunkt (b)
+      
+**
+Analizując wyniki z podpunktu a), odpowiedz na pytanie:\newline
+które ze zmiennych wykazują największe zróżnicowanie wartości/rozkładu w grupach,\newline
+tzn. pozwalają na najlepsze rozróżnienie klientów z dwóch grup?
+**
+```{r, echo=FALSE, fig.width=7}
+boxplot(tenure ~ Churn, data = dane, 
+        main = "Staż klienta (tenure) a odejście",
+        col = c("green", "red"), horizontal = TRUE)
+```
+```{r, echo=FALSE, fig.width=8}
+tab_contract <- table(dane$Contract, dane$Churn)
+barplot(prop.table(tab_contract, 2), beside = TRUE, 
+        col = c("lightblue", "orange", "darkblue"),
+        main = "Typ umowy a odejście",
+        legend = rownames(tab_contract))
+```
+Analiza wykazała, że zmiennymi pozwalającymi na najlepsze rozróżnienie grup klientów są:
+\begin{itemize}
+\item \textbf{Contract}: Klienci z umową "Month-to-month" odchodzą znacznie częściej niż ci z kontraktami długoterminowymi.
+\item \textbf{tenure}: Osoby, które zrezygnowały, charakteryzują się zazwyczaj bardzo krótkim stażem w firmie .
+\item \textbf{MonthlyCharges}: Klienci, którzy odeszli, płacili średnio wyższe rachunki miesięczne (średnia ok. 74 jednostek) w porównaniu do grupy lojalnej (ok. 61 jednostek).
+\end{itemize}  
+  
+
+  
+# Etap 4: Podsumowanie - wnioski z przeprowadzonej analizy
+  
+  
+## Podpunkt (a)
+  
+
+Podsumuj krótko wyniki uzyskane w etapach 1-3.\newline
+Jakie wnioski można wyciągnąć na podstawie przeprowadzonych analiz?\newline
+Przeprowadzona analiza pozwoliła na wstępne oczyszczenie danych (usunięcie identyfikatorów i braków danych) oraz identyfikację kluczowych czynników wpływających na rotację klientów . Zidentyfikowano wyraźne różnice w zachowaniu klientów lojalnych i odchodzących, szczególnie w obszarze stażu i kosztów usług.
+
+  
+## Podpunkt (b)
+  
+
+Czego dowiedziałeś(aś) się o klientach tej firmy, przeprowadzając analizę danych?\newline
+Jakie są ich główne cechy? \newline
+Z jakich usług korzystają najczęściej?
+Główne cechy klientów firmy to:
+\begin{itemize}
+\item Duża grupa klientów korzysta z usług krótko.
+\item Najczęściej wybieraną usługą internetową jest Fiber optic, jednak wiąże się on z wyższymi opłatami.
+\item Dominującą formą rozliczeń jest faktura elektroniczna oraz płatność czekiem elektronicznym.
+\end{itemize}
+
+  
+  
+## Podpunkt (c)
+  
+
+Na podstawie wyników etapu 3 spróbuj odpowiedzieć na poniższe pytania:\newline
+- Jaka jest główna przyczyna odchodzenia klientów?\newline
+Innymi słowy, czym charakteryzują się klienci rezygnujący z usług firmy?\newline
+Klienci odchodzą przede wszystkim z powodu wysokich opłat miesięcznych przy jednoczesnym braku zobowiązań długoterminowych (umowy z miesiąca na miesiąc).\newline
+- Co firma powinna zrobić, aby przeciwdziałać odchodzeniu klientów?\newline
+\begin{itemize}
+\item Wprowadzenie programów lojalnościowych dla klientów z krótkim stażem, aby zachęcić ich do przetrwania pierwszego roku.
+\item Oferowanie atrakcyjnych zniżek przy przejściu z umowy miesięcznej na kontrakt roczny lub dwuletni.
+\item Analiza jakości usługi światłowodowej – skoro klienci płacą za nią najwięcej i często odchodzą, firma powinna sprawdzić, czy cena jest adekwatna do jakości.
+\end{itemize}
+
+  
+  
+  
